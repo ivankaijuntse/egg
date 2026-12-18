@@ -23,6 +23,28 @@ test("waves scale and introduce enemy kinds in order", () => {
   assert.ok(g.waveBonus(5) > g.waveBonus(1));
 });
 
+test("boss every 5 waves, big boss every 25", () => {
+  assert.equal(g.bossKindForWave(4), null);
+  assert.equal(g.bossKindForWave(5), "boss");
+  assert.equal(g.bossKindForWave(10), "boss");
+  assert.equal(g.bossKindForWave(24), null);
+  assert.equal(g.bossKindForWave(25), "bigboss");
+  assert.equal(g.bossKindForWave(50), "bigboss");
+  const w5 = g.waveSpec(5), w25 = g.waveSpec(25), w6 = g.waveSpec(6);
+  assert.equal(w5.kinds[w5.kinds.length - 1], "boss");
+  assert.equal(w25.kinds[w25.kinds.length - 1], "bigboss");
+  assert.ok(!w25.kinds.includes("boss")); // big boss replaces the boss
+  assert.ok(!w6.kinds.some(k => k === "boss" || k === "bigboss"));
+  const boss5 = g.enemyStats("boss", 5), boss10 = g.enemyStats("boss", 10);
+  const big25 = g.enemyStats("bigboss", 25), big50 = g.enemyStats("bigboss", 50);
+  assert.ok(boss10.hp > boss5.hp && big50.hp > big25.hp);
+  assert.ok(big25.hp > boss10.hp * 3);
+  assert.ok(boss5.hp > g.enemyStats("brute", 5).hp);
+  assert.equal(boss5.leak, 5);
+  assert.equal(big25.leak, 10);
+  assert.ok(big25.slowResist > boss5.slowResist && boss5.slowResist > 0);
+});
+
 test("station upgrades strengthen, cost more, and cap at level 3", () => {
   const l1 = g.stationStats("cannon", 1), l3 = g.stationStats("cannon", 3);
   assert.ok(l3.damage > l1.damage && l3.range > l1.range && l3.splash > l1.splash);

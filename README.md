@@ -23,8 +23,11 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 - Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next
   wave, `P` pauses, and there's a 2× speed toggle.
 - Grunts are basic, runners are fast (wave 2+), brutes are tanky and cost
-  3 Egg HP if they get through (wave 3+). Waves scale forever — the game
-  ends when the Egg's 20 HP run out.
+  3 Egg HP if they get through (wave 3+).
+- A **boss** closes every 5th wave and a **big boss** every 25th. They
+  resist frost, pay out big scrap, and cost 5 / 10 Egg HP if they reach
+  the Egg. Waves scale forever — the game ends when the Egg's 20 HP run
+  out.
 
 ## Files
 

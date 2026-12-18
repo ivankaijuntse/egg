@@ -39,8 +39,9 @@ why — other agents and accounts start cold from this repo.
   `range + enemy radius`. Projectiles home to their target; Cannon shells
   explode at the last known position with splash even if the target died.
 - Economy: start 180 scrap, Egg 20 HP. Kill rewards by kind
-  (grunt 7 / runner 6 / brute 20, +1 per 4 waves); wave-clear bonus
-  `20 + 2×wave`. Sell returns 70% of total invested.
+  (grunt 7 / runner 6 / brute 20 / boss 140 / big boss 550, +1 per
+  4 waves); wave-clear bonus `20 + 2×wave`. Sell returns 70% of total
+  invested.
 - Stations: Blaster 50 (dmg 9, 2.8/s, range 138), Frost 70 (dmg 3,
   1.7/s, range 122, slows to 52% speed for 1.5s), Cannon 110 (dmg 36,
   0.55/s, range 172, splash 64). Upgrades to level 3: damage ×1.6/level,
@@ -48,9 +49,20 @@ why — other agents and accounts start cold from this repo.
   is `round(base × 0.9 × level / 5) × 5`.
 - Waves are endless and deterministic (`waveSpec`): count `6 + 2×wave`
   (cap 60), spawn interval `max(0.32, 0.95 − 0.045×wave)`s. Runners every
-  3rd invader from wave 2, brutes every 8th from wave 3. Enemy HP scales
-  `1 + 0.3×(wave−1)` plus a quadratic term after wave 8; speed +2%/wave
-  capped at +50%. Leak damage: grunt/runner 1, brute 3.
+  3rd invader from wave 2, brutes every 8th from wave 3. Regular enemy HP
+  scales `1 + 0.3×(wave−1)` plus a quadratic term after wave 8; speed
+  +2%/wave capped at +50%. Leak damage: grunt/runner 1, brute 3.
+- Bosses (`bossKindForWave`): a **boss** closes every 5th wave and a
+  **big boss** replaces it every 25th wave, appended last in `waveSpec`
+  so escorts shield it under "first" targeting. Boss: 950 base HP
+  scaling ×1.55 per 5 waves, speed 27, radius 27, leak 5, frost
+  resistance 55%. Big boss: 12000 base HP scaling ×1.9 per 25 waves,
+  speed 21, radius 36, leak 10, frost resistance 75%. Boss HP uses its
+  own curve in `enemyStats` (not the quadratic regular scaling) and boss
+  speed does not scale. Frost slow on a boss is
+  `1 − (1 − slowFactor) × (1 − slowResist)`. The start-wave button and
+  status line warn on boss waves; a crowned sprite with a pulsing aura
+  and a top-of-map HP bar mark the boss in play.
 - Controls: click card or 1–3 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
   Space next wave, P pause, Esc/right-click deselect, 1×/2× speed toggle.
@@ -82,6 +94,12 @@ why — other agents and accounts start cold from this repo.
 
 ## Recent work
 
+- 2026-12-17: Bosses added — boss every 5th wave, big boss every 25th
+  (see "How the game works" for stats/scaling), with frost resistance,
+  boss-wave warnings, crown/aura sprite, and a top-of-map boss HP bar.
+  Tests cover the boss cadence and scaling; wave 5 play-tested in
+  headless Chrome. Context files updated in the same change, per the
+  standing rule.
 - 2026-12-17: Context files strengthened at the owner's request:
   `CLAUDE.md` added as an entry point importing `AGENTS.md`, and the
   standing rule — always update the context files after every change, in

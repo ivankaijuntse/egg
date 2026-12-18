@@ -29,6 +29,10 @@ const ENEMIES = {
   grunt:  { hp: 34, speed: 52, reward: 7, leak: 1, radius: 16, color: "#9bc53d" },
   runner: { hp: 20, speed: 96, reward: 6, leak: 1, radius: 13, color: "#e7c46f" },
   brute:  { hp: 240, speed: 32, reward: 20, leak: 3, radius: 22, color: "#c65d8f" },
+  boss:   { hp: 950, speed: 27, reward: 140, leak: 5, radius: 27, color: "#b03a5b",
+            slowResist: 0.55, boss: true, label: "BOSS" },
+  bigboss:{ hp: 12000, speed: 21, reward: 550, leak: 10, radius: 36, color: "#7a1f3d",
+            slowResist: 0.75, boss: true, label: "BIG BOSS" },
 };
 
 function tileKey(col, row) { return col + "," + row; }
@@ -76,17 +80,31 @@ function sellValue(invested) { return Math.floor(invested * 0.7); }
 
 function enemyStats(kind, wave) {
   const b = ENEMIES[kind];
-  const hpScale = 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03;
+  /* Bosses scale on their own curve so they stay ahead of brutes without
+     the quadratic regular-enemy scaling making them unkillable. */
+  const hpScale = kind === "boss" ? Math.pow(1.55, Math.max(0, wave / 5 - 1))
+    : kind === "bigboss" ? Math.pow(1.9, Math.max(0, wave / 25 - 1))
+    : 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03;
   return {
     ...b, kind,
     hp: Math.round(b.hp * hpScale),
-    speed: Math.round(b.speed * (1 + Math.min(0.5, (wave - 1) * 0.02))),
+    speed: b.boss ? b.speed
+      : Math.round(b.speed * (1 + Math.min(0.5, (wave - 1) * 0.02))),
     reward: b.reward + Math.floor(wave / 4),
   };
 }
 
+/* A boss closes every 5th wave; every 25th wave the big boss takes
+   its place. Returns "boss", "bigboss", or null. */
+function bossKindForWave(wave) {
+  if (wave % 25 === 0) return "bigboss";
+  if (wave % 5 === 0) return "boss";
+  return null;
+}
+
 /* Deterministic wave composition: grunts, runners from wave 2,
-   a brute every eighth invader from wave 3. Endless and scaling. */
+   a brute every eighth invader from wave 3, and a boss (big boss
+   every 25th wave) bringing up the rear on boss waves. Endless. */
 function waveSpec(wave) {
   const count = Math.min(60, 6 + wave * 2);
   const kinds = [];
@@ -95,7 +113,9 @@ function waveSpec(wave) {
     else if (wave >= 2 && i % 3 === 2) kinds.push("runner");
     else kinds.push("grunt");
   }
-  return { kinds, interval: Math.max(0.32, 0.95 - wave * 0.045) };
+  const boss = bossKindForWave(wave);
+  if (boss) kinds.push(boss);
+  return { kinds, interval: Math.max(0.32, 0.95 - wave * 0.045), boss };
 }
 
 function waveBonus(wave) { return 20 + wave * 2; }
@@ -120,7 +140,7 @@ function posAt(distance) {
 
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
-    canPlaceTile, stationStats, upgradeCost, sellValue, enemyStats, waveSpec, waveBonus,
+    canPlaceTile, stationStats, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
     posAt, PATH_LENGTH };
 }
 
@@ -186,9 +206,11 @@ if (typeof document !== "undefined") {
       btn.disabled = S.over || S.scrap < STATIONS[type].cost;
     }
     els.start.disabled = S.running || S.over;
+    const nextBoss = bossKindForWave(S.wave + 1);
     els.start.textContent = S.running
       ? `Wave ${S.wave} — ${S.queue.length + S.enemies.length} invaders left`
-      : `Start wave ${S.wave + 1}`;
+      : `Start wave ${S.wave + 1}` +
+        (nextBoss === "bigboss" ? " — ⚠️ BIG BOSS" : nextBoss ? " — ⚠️ BOSS" : "");
     els.pause.disabled = !S.running || S.over;
     els.pause.textContent = S.paused ? "Resume" : "Pause";
     els.speed.textContent = `Speed ${S.speed}×`;
@@ -268,7 +290,10 @@ if (typeof document !== "undefined") {
     S.queue = [...spec.kinds]; S.interval = spec.interval; S.spawnTimer = 0;
     S.running = true; S.paused = false;
     setStatus(`Wave ${S.wave}: ${spec.kinds.length} invaders incoming` +
-      (S.wave === 2 ? " — runners are fast." : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : "."));
+      (spec.boss === "bigboss" ? " — ⚠️ BIG BOSS at the rear! It shrugs off frost and costs 10 Egg HP."
+        : spec.boss === "boss" ? " — ⚠️ BOSS at the rear! It resists frost and costs 5 Egg HP."
+        : S.wave === 2 ? " — runners are fast."
+        : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : "."));
     syncUI();
   }
   els.start.addEventListener("click", startWave);
@@ -299,11 +324,17 @@ if (typeof document !== "undefined") {
   function damage(enemy, amount, source) {
     if (enemy.hp <= 0) return;
     enemy.hp -= amount;
-    if (source && source.slowSeconds) { enemy.slowFactor = source.slowFactor; enemy.slowTimer = source.slowSeconds; }
+    if (source && source.slowSeconds) {
+      /* Bosses resist frost: only part of the slow applies. */
+      enemy.slowFactor = 1 - (1 - source.slowFactor) * (1 - (enemy.slowResist || 0));
+      enemy.slowTimer = source.slowSeconds;
+    }
     if (enemy.hp <= 0) {
       S.scrap += enemy.reward;
       S.score += enemy.reward * 10 + S.wave;
-      burst(enemy.x, enemy.y, enemy.color, enemy.kind === "brute" ? 26 : 12);
+      burst(enemy.x, enemy.y, enemy.color,
+        enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : 12);
+      if (enemy.boss) S.shake = Math.max(S.shake, 0.3);
       floater(enemy.x, enemy.y - 18, "+" + enemy.reward, "#ffc857");
     }
   }
@@ -519,6 +550,13 @@ if (typeof document !== "undefined") {
       ctx.save(); ctx.translate(e.x, e.y);
       ctx.fillStyle = "rgb(0 0 0 / .3)";
       ctx.beginPath(); ctx.ellipse(0, e.radius * 0.8, e.radius, e.radius * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      if (e.boss) { /* pulsing aura so bosses read at a glance */
+        ctx.strokeStyle = e.kind === "bigboss" ? "rgb(255 90 90 / .8)" : "rgb(255 200 87 / .75)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.radius * (1.35 + Math.sin(S.time * 5 + e.seed) * 0.07), 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.rotate(e.angle);
       ctx.strokeStyle = "#26301f"; ctx.lineWidth = 3; ctx.lineCap = "round";
       for (let i = -1; i <= 1; i++) {
@@ -532,11 +570,14 @@ if (typeof document !== "undefined") {
       ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.15, e.radius * 0.9, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "rgb(0 0 0 / .22)";
       ctx.beginPath(); ctx.ellipse(-e.radius * 0.25, 0, e.radius * 0.55, e.radius * 0.8, 0, 0, Math.PI * 2); ctx.fill();
-      if (e.kind === "brute") {
+      if (e.kind === "brute" || e.boss) {
         ctx.fillStyle = "#5e2a45";
+        const spike = e.radius * 0.45;
         for (let i = -1; i <= 1; i++) {
           ctx.beginPath();
-          ctx.moveTo(i * 10 - 5, -e.radius * 0.75); ctx.lineTo(i * 10, -e.radius * 1.35); ctx.lineTo(i * 10 + 5, -e.radius * 0.75);
+          ctx.moveTo(i * spike - spike / 2, -e.radius * 0.75);
+          ctx.lineTo(i * spike, -e.radius * 1.35);
+          ctx.lineTo(i * spike + spike / 2, -e.radius * 0.75);
           ctx.closePath(); ctx.fill();
         }
       }
@@ -553,12 +594,36 @@ if (typeof document !== "undefined") {
         ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.2, e.radius * 0.95, 0, 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
+      if (e.boss) { /* crown, always upright regardless of heading */
+        ctx.fillStyle = "#ffc857";
+        const cw = e.radius * 0.55, cy = e.y - e.radius * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(e.x - cw, cy); ctx.lineTo(e.x - cw, cy - cw * 0.7);
+        ctx.lineTo(e.x - cw / 2, cy - cw * 0.25); ctx.lineTo(e.x, cy - cw * 0.95);
+        ctx.lineTo(e.x + cw / 2, cy - cw * 0.25); ctx.lineTo(e.x + cw, cy - cw * 0.7);
+        ctx.lineTo(e.x + cw, cy);
+        ctx.closePath(); ctx.fill();
+      }
       if (e.hp < e.maxHp) {
         const w = e.radius * 2;
         ctx.fillStyle = "rgb(0 0 0 / .55)"; ctx.fillRect(e.x - w / 2, e.y - e.radius - 13, w, 5);
         ctx.fillStyle = e.hp / e.maxHp > 0.35 ? "#9bc53d" : "#ff7a66";
         ctx.fillRect(e.x - w / 2, e.y - e.radius - 13, w * Math.max(0, e.hp / e.maxHp), 5);
       }
+    }
+
+    /* Boss health bar across the top while a boss is on the map */
+    const boss = S.enemies.find(e => e.boss);
+    if (boss) {
+      const bw = 460, bx = (WIDTH - bw) / 2, by = 14;
+      ctx.fillStyle = "rgb(10 14 11 / .72)";
+      ctx.beginPath(); ctx.roundRect(bx - 10, by - 6, bw + 20, 40, 10); ctx.fill();
+      ctx.fillStyle = "#fff3d6";
+      ctx.font = "800 13px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`👑 ${boss.label} — ${Math.ceil(boss.hp)} / ${boss.maxHp} HP`, WIDTH / 2, by + 8);
+      ctx.fillStyle = "rgb(255 255 255 / .18)"; ctx.fillRect(bx, by + 14, bw, 10);
+      ctx.fillStyle = boss.kind === "bigboss" ? "#ff5a5a" : "#ffc857";
+      ctx.fillRect(bx, by + 14, bw * Math.max(0, boss.hp / boss.maxHp), 10);
     }
 
     for (const p of S.projectiles) {
