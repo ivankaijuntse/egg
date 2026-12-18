@@ -36,4 +36,8 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 ## For agents
 
-Read `AGENTS.md` first, then `NOTES.md`.
+Read `AGENTS.md` first, then `NOTES.md` (`CLAUDE.md` is the Claude Code
+entry point). Standing rule for every agent: **always update the context
+files (`AGENTS.md`/`NOTES.md`, plus this README when player-facing
+behavior changes) after every change**, in the same commit/PR — reference
+sections, not just a recent-work entry.

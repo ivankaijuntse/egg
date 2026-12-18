@@ -1,8 +1,14 @@
 # NOTES.md
 
 Context for agents working on Egg. For coding work, keep changes small and
-complete; update this file (reference sections) whenever behavior changes —
-see `AGENTS.md`.
+complete.
+
+**Standing rule: always update the context files after every change.**
+Every agent, every change, same commit/PR: refresh the reference sections
+below so they describe the game as it now is, add a dated Recent work
+entry, and update `AGENTS.md`/`README.md` when rules or player-facing
+behavior change. See `AGENTS.md` ("Standing rule") for the full rule and
+why — other agents and accounts start cold from this repo.
 
 ## Code map
 
@@ -76,6 +82,12 @@ see `AGENTS.md`.
 
 ## Recent work
 
+- 2026-12-17: Context files strengthened at the owner's request:
+  `CLAUDE.md` added as an entry point importing `AGENTS.md`, and the
+  standing rule — always update the context files after every change, in
+  the same commit/PR — now stated explicitly in `AGENTS.md`, `NOTES.md`,
+  `CLAUDE.md`, and `README.md`, with a working-across-agents/accounts
+  section in `AGENTS.md`. Docs only; no game behavior changed.
 - 2026-12-17: Egg added as a project card on the homepage
   (ivankaijuntse.github.io PR #4); GitHub Pages set up to serve `main`
   root at https://ivankaijuntse.github.io/egg/ (branch source — see
