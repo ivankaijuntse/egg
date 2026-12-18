@@ -13,11 +13,17 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 ## How to play
 
-- Pick a station card (or press `1`–`3`), then click any tile off the path
+- Pick a station card (or press `1`–`6`), then click any tile off the path
   to build it. Hovering previews its range.
 - **Blaster** (50 scrap) — cheap, fast shots.
   **Frost** (70) — slows invaders by 48%.
   **Cannon** (110) — slow shells with splash damage.
+  **Flamethrower** (95) — short cone of fire that hits everything in the
+  spray and sets invaders burning.
+  **Poison** (80) — drops poison puddles on the path; invaders standing
+  in them are poisoned and keep taking damage after they leave.
+  **Scrap Farm** (100) — doesn't attack; pays +20 scrap after each
+  cleared wave (more when upgraded).
 - Click a built station to upgrade it (up to level 3) or sell it for 70%
   of what you put in.
 - Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next

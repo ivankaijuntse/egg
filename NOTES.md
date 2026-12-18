@@ -20,8 +20,9 @@ why — other agents and accounts start cold from this repo.
 - `game.js` — everything else, in two halves:
   - Pure helpers (exported for Node tests): constants, `WAYPOINTS`,
     `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
-    `stationStats`, `upgradeCost`, `sellValue`, `enemyStats`, `waveSpec`,
-    `waveBonus`, `posAt`/`PATH_LENGTH`.
+    `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
+    `sellValue`, `enemyStats`, `waveSpec`, `waveBonus`,
+    `posAt`/`PATH_LENGTH`.
   - Browser game (guarded by `typeof document !== "undefined"`): state
     `S`, input, `update(dt)`, canvas `draw()`, HUD sync via `syncUI()`.
 - `test/game.test.js` — `node --test`, covers placement, waves, upgrades,
@@ -40,13 +41,23 @@ why — other agents and accounts start cold from this repo.
   explode at the last known position with splash even if the target died.
 - Economy: start 180 scrap, Egg 20 HP. Kill rewards by kind
   (grunt 7 / runner 6 / brute 20 / boss 140 / big boss 550, +1 per
-  4 waves); wave-clear bonus `20 + 2×wave`. Sell returns 70% of total
-  invested.
+  4 waves); wave-clear bonus `20 + 2×wave`, plus farm income (below).
+  Sell returns 70% of total invested.
 - Stations: Blaster 50 (dmg 9, 2.8/s, range 138), Frost 70 (dmg 3,
   1.7/s, range 122, slows to 52% speed for 1.5s), Cannon 110 (dmg 36,
-  0.55/s, range 172, splash 64). Upgrades to level 3: damage ×1.6/level,
-  range +9%/level, rate +12%/level, splash/slow also grow; upgrade cost
-  is `round(base × 0.9 × level / 5) × 5`.
+  0.55/s, range 172, splash 64), Flamethrower 95 (dmg 3, 5 ticks/s,
+  range 110, 1.2 rad cone hitting everything in the spray, sets invaders
+  burning for 6 dmg/s over 2s), Poison 80 (0.7 globs/s, range 145; each
+  glob lands where the target was and leaves a puddle of radius 50 for
+  4s — invaders in it are poisoned for 9 dmg/s over 3s, refreshed while
+  they stand in it and ticking on after they leave), Scrap Farm 100 (no
+  attack, range 0; pays 20 scrap on each wave clear, summed by
+  `farmIncome` — nothing between waves, so it can't be idly farmed).
+  Burn and poison are per-enemy damage-over-time timers applied through
+  `damage()`; the stronger dps wins on reapplication. Upgrades to
+  level 3: damage ×1.6/level, range +9%/level, rate +12%/level,
+  splash/slow/burn/poison/pool also grow, farm income ×1.75/level
+  (20/35/61); upgrade cost is `round(base × 0.9 × level / 5) × 5`.
 - Waves are endless and deterministic (`waveSpec`): count `6 + 2×wave`
   (cap 60), spawn interval `max(0.32, 0.95 − 0.045×wave)`s. Runners every
   3rd invader from wave 2, brutes every 8th from wave 3. Regular enemy HP
@@ -63,7 +74,7 @@ why — other agents and accounts start cold from this repo.
   `1 − (1 − slowFactor) × (1 − slowResist)`. The start-wave button and
   status line warn on boss waves; a crowned sprite with a pulsing aura
   and a top-of-map HP bar mark the boss in play.
-- Controls: click card or 1–3 to choose, click tile to build (stays
+- Controls: click card or 1–6 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
   Space next wave, P pause, Esc/right-click deselect, F or the Speed
   button cycles 1×/2×/4×/8× (`SPEEDS`/`nextSpeed`), A or the Auto wave
@@ -103,6 +114,18 @@ why — other agents and accounts start cold from this repo.
 
 ## Recent work
 
+- 2026-12-17: Three new stations — Flamethrower (cone spray + burning),
+  Poison (puddles dropped on the path, poison damage over time), and
+  Scrap Farm (pays scrap on wave clear, no attack); see "How the game
+  works" for stats. Hotkeys extended to 1–6, distinct sprites/effects
+  (flame cone, bubbling puddles, burning/poisoned invader tints, farm
+  payout floaters). Tests cover the new stats/upgrades, `farmIncome`,
+  and `inFlameCone` geometry; simulated play (DOM-stub harness driving
+  the real game loop) cleared wave 1 with flame+poison and no leaks,
+  verified the +20 farm payout on wave clear, and probed each attacker
+  alone (all fall around waves 3–5 at the entry tile, in line with the
+  Cannon). Context files updated in the same change, per the standing
+  rule.
 - 2026-12-17: 4× and 8× speeds added (F cycles 1×/2×/4×/8×, frame loop
   substeps for identical physics) and an auto-wave toggle (A; next wave
   auto-starts 2s after a clear, countdown on the start button).
