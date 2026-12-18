@@ -54,6 +54,15 @@ test("station upgrades strengthen, cost more, and cap at level 3", () => {
   assert.ok(g.stationStats("frost", 2).slowSeconds > g.stationStats("frost", 1).slowSeconds);
 });
 
+test("speed cycles 1-2-4-8 and auto-wave delay is set", () => {
+  assert.deepEqual(g.SPEEDS, [1, 2, 4, 8]);
+  assert.equal(g.nextSpeed(1), 2);
+  assert.equal(g.nextSpeed(2), 4);
+  assert.equal(g.nextSpeed(4), 8);
+  assert.equal(g.nextSpeed(8), 1);
+  assert.ok(g.AUTO_WAVE_DELAY > 0);
+});
+
 test("path position runs from spawn to the Egg", () => {
   const start = g.posAt(0), end = g.posAt(g.PATH_LENGTH);
   assert.ok(start.x < 0 && end.x > 900);

@@ -65,7 +65,16 @@ why — other agents and accounts start cold from this repo.
   and a top-of-map HP bar mark the boss in play.
 - Controls: click card or 1–3 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
-  Space next wave, P pause, Esc/right-click deselect, 1×/2× speed toggle.
+  Space next wave, P pause, Esc/right-click deselect, F or the Speed
+  button cycles 1×/2×/4×/8× (`SPEEDS`/`nextSpeed`), A or the Auto wave
+  button toggles auto-start: the next wave begins `AUTO_WAVE_DELAY`
+  (2s, real time at any speed) after a clear, with a countdown on the
+  start button; clicking start begins immediately, toggling auto off
+  cancels. Toggling auto on while idle starts the countdown right away.
+  Speed/auto are preferences persisted in `localStorage`
+  (`egg.speed`/`egg.auto`) and kept across restarts. The frame loop
+  substeps `update` in ≤0.05s chunks so high speeds simulate the same
+  physics as 1×.
 
 ## Deployment
 
@@ -94,6 +103,12 @@ why — other agents and accounts start cold from this repo.
 
 ## Recent work
 
+- 2026-12-17: 4× and 8× speeds added (F cycles 1×/2×/4×/8×, frame loop
+  substeps for identical physics) and an auto-wave toggle (A; next wave
+  auto-starts 2s after a clear, countdown on the start button).
+  Preferences persist in localStorage. Tests cover the speed cycle;
+  auto-wave and 8× play-tested in headless Chrome. Context files updated
+  in the same change, per the standing rule.
 - 2026-12-17: Bosses added — boss every 5th wave, big boss every 25th
   (see "How the game works" for stats/scaling), with frost resistance,
   boss-wave warnings, crown/aura sprite, and a top-of-map boss HP bar.

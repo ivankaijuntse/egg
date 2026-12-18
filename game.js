@@ -120,6 +120,14 @@ function waveSpec(wave) {
 
 function waveBonus(wave) { return 20 + wave * 2; }
 
+const SPEEDS = [1, 2, 4, 8];
+function nextSpeed(speed) {
+  const i = SPEEDS.indexOf(speed);
+  return SPEEDS[(i + 1) % SPEEDS.length];
+}
+/* Seconds between a cleared wave and the auto-started next wave. */
+const AUTO_WAVE_DELAY = 2;
+
 /* Pixel-space path segments for movement. */
 const SEGMENTS = [];
 let PATH_LENGTH = 0;
@@ -141,6 +149,7 @@ function posAt(distance) {
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
     canPlaceTile, stationStats, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
+    SPEEDS, nextSpeed, AUTO_WAVE_DELAY,
     posAt, PATH_LENGTH };
 }
 
@@ -151,6 +160,7 @@ if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const els = { scrap: $("scrap"), lives: $("lives"), wave: $("wave"), score: $("score"),
     status: $("status"), start: $("start-wave"), pause: $("pause"), speed: $("speed"),
+    auto: $("auto-wave"),
     selected: $("selected"), selTitle: $("selected-title"), selInfo: $("selected-info"),
     upgrade: $("upgrade"), sell: $("sell"), overlay: $("overlay"),
     overlayText: $("overlay-text") };
@@ -170,10 +180,26 @@ if (typeof document !== "undefined") {
       decor.push({ x, y, r: 1 + rand() * 2.4, kind: rand() });
   }
 
+  /* Speed and auto-wave are player preferences: kept across restarts
+     and remembered between visits. */
+  const prefs = { speed: 1, auto: false };
+  try {
+    const savedSpeed = +localStorage.getItem("egg.speed");
+    if (SPEEDS.includes(savedSpeed)) prefs.speed = savedSpeed;
+    prefs.auto = localStorage.getItem("egg.auto") === "1";
+  } catch { /* storage unavailable; defaults stand */ }
+  function savePrefs() {
+    try {
+      localStorage.setItem("egg.speed", String(prefs.speed));
+      localStorage.setItem("egg.auto", prefs.auto ? "1" : "0");
+    } catch { /* ignore */ }
+  }
+
   let S;
   function reset() {
     S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
-      speed: 1, over: false, stations: [], enemies: [], projectiles: [], particles: [],
+      speed: prefs.speed, auto: prefs.auto, autoTimer: null,
+      over: false, stations: [], enemies: [], projectiles: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
       hover: null, selected: null, time: 0, shake: 0 };
     els.overlay.hidden = true;
@@ -209,11 +235,15 @@ if (typeof document !== "undefined") {
     const nextBoss = bossKindForWave(S.wave + 1);
     els.start.textContent = S.running
       ? `Wave ${S.wave} — ${S.queue.length + S.enemies.length} invaders left`
-      : `Start wave ${S.wave + 1}` +
-        (nextBoss === "bigboss" ? " — ⚠️ BIG BOSS" : nextBoss ? " — ⚠️ BOSS" : "");
+      : S.autoTimer !== null
+        ? `Wave ${S.wave + 1} auto-starts in ${Math.ceil(S.autoTimer)}s — start now`
+        : `Start wave ${S.wave + 1}` +
+          (nextBoss === "bigboss" ? " — ⚠️ BIG BOSS" : nextBoss ? " — ⚠️ BOSS" : "");
     els.pause.disabled = !S.running || S.over;
     els.pause.textContent = S.paused ? "Resume" : "Pause";
     els.speed.textContent = `Speed ${S.speed}×`;
+    els.auto.textContent = `Auto wave: ${S.auto ? "on" : "off"}`;
+    els.auto.setAttribute("aria-pressed", String(S.auto));
     const sel = S.selected;
     els.selected.hidden = !sel;
     if (sel) {
@@ -285,6 +315,7 @@ if (typeof document !== "undefined") {
 
   function startWave() {
     if (S.running || S.over) return;
+    S.autoTimer = null;
     S.wave++;
     const spec = waveSpec(S.wave);
     S.queue = [...spec.kinds]; S.interval = spec.interval; S.spawnTimer = 0;
@@ -296,9 +327,24 @@ if (typeof document !== "undefined") {
         : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : "."));
     syncUI();
   }
+  function cycleSpeed() {
+    S.speed = prefs.speed = nextSpeed(S.speed);
+    savePrefs(); syncUI();
+  }
+  function toggleAuto() {
+    S.auto = prefs.auto = !S.auto;
+    savePrefs();
+    if (!S.auto) S.autoTimer = null;
+    else if (!S.running && !S.over) S.autoTimer = AUTO_WAVE_DELAY;
+    setStatus(S.auto
+      ? "Auto wave on — the next wave starts itself 2 seconds after you clear one."
+      : "Auto wave off — start each wave yourself.");
+    syncUI();
+  }
   els.start.addEventListener("click", startWave);
   els.pause.addEventListener("click", () => { S.paused = !S.paused; syncUI(); });
-  els.speed.addEventListener("click", () => { S.speed = S.speed === 1 ? 2 : 1; syncUI(); });
+  els.speed.addEventListener("click", cycleSpeed);
+  els.auto.addEventListener("click", toggleAuto);
   $("restart").addEventListener("click", reset);
   $("overlay-restart").addEventListener("click", reset);
   document.addEventListener("keydown", e => {
@@ -307,6 +353,8 @@ if (typeof document !== "undefined") {
     if (e.key >= "1" && e.key <= "3") { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
     else if (e.code === "Space") { e.preventDefault(); startWave(); }
     else if (e.key === "p" || e.key === "P") { if (S.running) { S.paused = !S.paused; syncUI(); } }
+    else if (e.key === "f" || e.key === "F") cycleSpeed();
+    else if (e.key === "a" || e.key === "A") toggleAuto();
     else if (e.key === "Escape") { S.selected = null; syncUI(); }
   });
 
@@ -364,7 +412,7 @@ if (typeof document !== "undefined") {
         burst(e.x, e.y, "#fff3d6", 18);
         floater(e.x - 10, e.y - 34, "-" + e.leak + " Egg HP", "#ff7a66");
         if (S.lives <= 0 && !S.over) {
-          S.over = true; S.running = false;
+          S.over = true; S.running = false; S.autoTimer = null;
           els.overlayText.textContent =
             `You held out to wave ${S.wave} with a score of ${S.score}. The invaders send their regards.`;
           els.overlay.hidden = false;
@@ -419,7 +467,10 @@ if (typeof document !== "undefined") {
       S.running = false;
       const bonus = waveBonus(S.wave);
       S.scrap += bonus;
-      setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus. Build, upgrade, then start wave ${S.wave + 1}.`);
+      if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
+      setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus. ` +
+        (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
+                : `Build, upgrade, then start wave ${S.wave + 1}.`));
     }
     syncUI();
   }
@@ -654,8 +705,21 @@ if (typeof document !== "undefined") {
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (!S.paused && !S.over) update(dt * S.speed);
-    else S.time += dt;
+    if (!S.paused && !S.over) {
+      /* Auto-wave countdown runs in real time, whatever the game speed. */
+      if (S.autoTimer !== null && !S.running) {
+        S.autoTimer -= dt;
+        if (S.autoTimer <= 0) startWave();
+        else syncUI();
+      }
+      /* Substep so 4×/8× simulate the same physics as 1×, just faster. */
+      let remaining = dt * S.speed;
+      while (remaining > 0 && !S.over) {
+        const step = Math.min(0.05, remaining);
+        update(step);
+        remaining -= step;
+      }
+    } else S.time += dt;
     draw();
     requestAnimationFrame(frame);
   }

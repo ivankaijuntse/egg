@@ -21,7 +21,9 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 - Click a built station to upgrade it (up to level 3) or sell it for 70%
   of what you put in.
 - Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next
-  wave, `P` pauses, and there's a 2× speed toggle.
+  wave, `P` pauses, `F` cycles game speed (1×/2×/4×/8×), and `A` toggles
+  auto wave — the next wave starts itself 2 seconds after you clear one.
+  Speed and auto-wave choices are remembered between visits.
 - Grunts are basic, runners are fast (wave 2+), brutes are tanky and cost
   3 Egg HP if they get through (wave 3+).
 - A **boss** closes every 5th wave and a **big boss** every 25th. They
