@@ -1,0 +1,599 @@
+"use strict";
+
+/* Egg — Station Defense.
+   Dependency-free tower defense: place stations on a 2D map to stop
+   invaders walking the path toward the Egg. Pure helpers are exported
+   for the Node test suite; DOM code only runs in a browser. */
+
+const COLS = 16, ROWS = 10, TILE = 60;
+const WIDTH = COLS * TILE, HEIGHT = ROWS * TILE;
+const MAX_LEVEL = 3;
+
+/* Path in tile coordinates (centers). Invaders enter off-screen left
+   and finish at the Egg tile on the right. */
+const WAYPOINTS = [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 3], [11, 3], [11, 8], [15, 8]];
+const EGG_TILE = [15, 8];
+
+const STATIONS = {
+  blaster: { name: "Blaster", icon: "🔫", cost: 50, range: 138, damage: 9, rate: 2.8,
+             projectileSpeed: 460, color: "#ffc857", blurb: "Cheap, fast shots" },
+  frost:   { name: "Frost", icon: "❄️", cost: 70, range: 122, damage: 3, rate: 1.7,
+             projectileSpeed: 400, color: "#6fd3e7", slowFactor: 0.52, slowSeconds: 1.5,
+             blurb: "Slows invaders by 48%" },
+  cannon:  { name: "Cannon", icon: "💣", cost: 110, range: 172, damage: 36, rate: 0.55,
+             projectileSpeed: 340, color: "#ff7a66", splash: 64,
+             blurb: "Slow shells, splash damage" },
+};
+
+const ENEMIES = {
+  grunt:  { hp: 34, speed: 52, reward: 7, leak: 1, radius: 16, color: "#9bc53d" },
+  runner: { hp: 20, speed: 96, reward: 6, leak: 1, radius: 13, color: "#e7c46f" },
+  brute:  { hp: 240, speed: 32, reward: 20, leak: 3, radius: 22, color: "#c65d8f" },
+};
+
+function tileKey(col, row) { return col + "," + row; }
+
+function pathTiles() {
+  const tiles = new Set();
+  for (let i = 0; i < WAYPOINTS.length - 1; i++) {
+    let [x, y] = WAYPOINTS[i];
+    const [x2, y2] = WAYPOINTS[i + 1];
+    const dx = Math.sign(x2 - x), dy = Math.sign(y2 - y);
+    while (x !== x2 || y !== y2) {
+      if (x >= 0 && x < COLS && y >= 0 && y < ROWS) tiles.add(tileKey(x, y));
+      x += dx; y += dy;
+    }
+    if (x2 >= 0 && x2 < COLS && y2 >= 0 && y2 < ROWS) tiles.add(tileKey(x2, y2));
+  }
+  return tiles;
+}
+const PATH_TILES = pathTiles();
+
+function canPlaceTile(col, row, occupied) {
+  return col >= 0 && col < COLS && row >= 0 && row < ROWS &&
+    !PATH_TILES.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
+}
+
+function stationStats(type, level) {
+  const b = STATIONS[type], k = level - 1;
+  return {
+    ...b,
+    level,
+    damage: Math.round(b.damage * Math.pow(1.6, k)),
+    range: Math.round(b.range * (1 + 0.09 * k)),
+    rate: +(b.rate * (1 + 0.12 * k)).toFixed(2),
+    splash: b.splash ? Math.round(b.splash * (1 + 0.15 * k)) : 0,
+    slowSeconds: b.slowSeconds ? +(b.slowSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
+  };
+}
+
+function upgradeCost(type, level) {
+  if (level >= MAX_LEVEL) return null;
+  return Math.round(STATIONS[type].cost * 0.9 * level / 5) * 5;
+}
+
+function sellValue(invested) { return Math.floor(invested * 0.7); }
+
+function enemyStats(kind, wave) {
+  const b = ENEMIES[kind];
+  const hpScale = 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03;
+  return {
+    ...b, kind,
+    hp: Math.round(b.hp * hpScale),
+    speed: Math.round(b.speed * (1 + Math.min(0.5, (wave - 1) * 0.02))),
+    reward: b.reward + Math.floor(wave / 4),
+  };
+}
+
+/* Deterministic wave composition: grunts, runners from wave 2,
+   a brute every eighth invader from wave 3. Endless and scaling. */
+function waveSpec(wave) {
+  const count = Math.min(60, 6 + wave * 2);
+  const kinds = [];
+  for (let i = 0; i < count; i++) {
+    if (wave >= 3 && i % 8 === 7) kinds.push("brute");
+    else if (wave >= 2 && i % 3 === 2) kinds.push("runner");
+    else kinds.push("grunt");
+  }
+  return { kinds, interval: Math.max(0.32, 0.95 - wave * 0.045) };
+}
+
+function waveBonus(wave) { return 20 + wave * 2; }
+
+/* Pixel-space path segments for movement. */
+const SEGMENTS = [];
+let PATH_LENGTH = 0;
+for (let i = 0; i < WAYPOINTS.length - 1; i++) {
+  const [ax, ay] = WAYPOINTS[i], [bx, by] = WAYPOINTS[i + 1];
+  const a = { x: (ax + 0.5) * TILE, y: (ay + 0.5) * TILE };
+  const b = { x: (bx + 0.5) * TILE, y: (by + 0.5) * TILE };
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  SEGMENTS.push({ a, b, length, start: PATH_LENGTH, angle: Math.atan2(b.y - a.y, b.x - a.x) });
+  PATH_LENGTH += length;
+}
+function posAt(distance) {
+  const d = Math.max(0, Math.min(PATH_LENGTH, distance));
+  const seg = SEGMENTS.find(s => d <= s.start + s.length) || SEGMENTS[SEGMENTS.length - 1];
+  const t = seg.length ? (d - seg.start) / seg.length : 0;
+  return { x: seg.a.x + (seg.b.x - seg.a.x) * t, y: seg.a.y + (seg.b.y - seg.a.y) * t, angle: seg.angle };
+}
+
+if (typeof module !== "undefined") {
+  module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
+    canPlaceTile, stationStats, upgradeCost, sellValue, enemyStats, waveSpec, waveBonus,
+    posAt, PATH_LENGTH };
+}
+
+/* ---------------- Browser game ---------------- */
+if (typeof document !== "undefined") {
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const els = { scrap: $("scrap"), lives: $("lives"), wave: $("wave"), score: $("score"),
+    status: $("status"), start: $("start-wave"), pause: $("pause"), speed: $("speed"),
+    selected: $("selected"), selTitle: $("selected-title"), selInfo: $("selected-info"),
+    upgrade: $("upgrade"), sell: $("sell"), overlay: $("overlay"),
+    overlayText: $("overlay-text") };
+
+  /* Crisp rendering on hi-dpi screens; game logic stays in 960×600. */
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = WIDTH * dpr; canvas.height = HEIGHT * dpr;
+  ctx.scale(dpr, dpr);
+
+  /* Seeded decoration so the map looks the same every load. */
+  let seed = 1234567;
+  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const decor = [];
+  for (let i = 0; i < 260; i++) {
+    const x = rand() * WIDTH, y = rand() * HEIGHT;
+    if (!PATH_TILES.has(tileKey(Math.floor(x / TILE), Math.floor(y / TILE))))
+      decor.push({ x, y, r: 1 + rand() * 2.4, kind: rand() });
+  }
+
+  let S;
+  function reset() {
+    S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
+      speed: 1, over: false, stations: [], enemies: [], projectiles: [], particles: [],
+      floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
+      hover: null, selected: null, time: 0, shake: 0 };
+    els.overlay.hidden = true;
+    setStatus("Pick a station, then click a tile off the path to build it. Start wave 1 when ready.");
+    syncUI();
+  }
+  const occupied = () => new Set(S.stations.map(s => tileKey(s.col, s.row)));
+  const stationAt = (col, row) => S.stations.find(s => s.col === col && s.row === row);
+  function setStatus(msg) { els.status.textContent = msg; }
+
+  /* Station cards */
+  const cards = {};
+  for (const [type, b] of Object.entries(STATIONS)) {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "station";
+    btn.innerHTML = `<span class="icon">${b.icon}</span><span><strong>${b.name}</strong>` +
+      `<small>${b.blurb} · range ${b.range}</small></span><span class="cost">${b.cost} scrap</span>`;
+    btn.addEventListener("click", () => { S.buildType = type; S.selected = null; syncUI(); });
+    $("stations").appendChild(btn);
+    cards[type] = btn;
+  }
+
+  function syncUI() {
+    els.scrap.textContent = S.scrap;
+    els.lives.textContent = Math.max(0, S.lives);
+    els.wave.textContent = S.wave;
+    els.score.textContent = S.score;
+    for (const [type, btn] of Object.entries(cards)) {
+      btn.setAttribute("aria-pressed", String(S.buildType === type && !S.selected));
+      btn.disabled = S.over || S.scrap < STATIONS[type].cost;
+    }
+    els.start.disabled = S.running || S.over;
+    els.start.textContent = S.running
+      ? `Wave ${S.wave} — ${S.queue.length + S.enemies.length} invaders left`
+      : `Start wave ${S.wave + 1}`;
+    els.pause.disabled = !S.running || S.over;
+    els.pause.textContent = S.paused ? "Resume" : "Pause";
+    els.speed.textContent = `Speed ${S.speed}×`;
+    const sel = S.selected;
+    els.selected.hidden = !sel;
+    if (sel) {
+      const st = stationStats(sel.type, sel.level);
+      els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}`;
+      els.selInfo.textContent =
+        `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
+        (st.splash ? ` · splash ${st.splash}` : "") +
+        (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "");
+      const cost = upgradeCost(sel.type, sel.level);
+      els.upgrade.textContent = cost === null ? "Max level" : `Upgrade · ${cost} scrap`;
+      els.upgrade.disabled = cost === null || S.scrap < cost || S.over;
+      els.sell.textContent = `Sell · +${sellValue(sel.invested)} scrap`;
+      els.sell.disabled = S.over;
+    }
+  }
+
+  function place(col, row) {
+    const type = S.buildType, base = STATIONS[type];
+    if (!canPlaceTile(col, row, occupied())) {
+      setStatus(PATH_TILES.has(tileKey(col, row))
+        ? "Stations can't go on the path — or on the Egg." : "That tile is taken.");
+      return;
+    }
+    if (S.scrap < base.cost) { setStatus(`Not enough scrap for a ${base.name} (${base.cost}).`); return; }
+    S.scrap -= base.cost;
+    S.stations.push({ type, col, row, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE,
+      level: 1, invested: base.cost, cooldown: 0, angle: -Math.PI / 2 });
+    burst((col + 0.5) * TILE, (row + 0.5) * TILE, base.color, 10);
+    setStatus(`${base.name} built. ${S.scrap >= base.cost ? "Click another tile to build more, or start the wave." : "Start the wave when ready."}`);
+    syncUI();
+  }
+
+  function tileFromEvent(e) {
+    const r = canvas.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * WIDTH;
+    const y = (e.clientY - r.top) / r.height * HEIGHT;
+    return { col: Math.floor(x / TILE), row: Math.floor(y / TILE), x, y };
+  }
+  canvas.addEventListener("pointermove", e => { S.hover = tileFromEvent(e); });
+  canvas.addEventListener("pointerleave", () => { S.hover = null; });
+  canvas.addEventListener("pointerdown", e => {
+    if (S.over) return;
+    const { col, row } = tileFromEvent(e);
+    const existing = stationAt(col, row);
+    if (existing) { S.selected = existing; syncUI(); return; }
+    S.selected = null;
+    place(col, row);
+  });
+  canvas.addEventListener("contextmenu", e => { e.preventDefault(); S.selected = null; syncUI(); });
+
+  els.upgrade.addEventListener("click", () => {
+    const sel = S.selected; if (!sel) return;
+    const cost = upgradeCost(sel.type, sel.level);
+    if (cost === null || S.scrap < cost) return;
+    S.scrap -= cost; sel.invested += cost; sel.level++;
+    burst(sel.x, sel.y, STATIONS[sel.type].color, 16);
+    setStatus(`${STATIONS[sel.type].name} upgraded to level ${sel.level}.`);
+    syncUI();
+  });
+  els.sell.addEventListener("click", () => {
+    const sel = S.selected; if (!sel) return;
+    S.scrap += sellValue(sel.invested);
+    S.stations = S.stations.filter(s => s !== sel);
+    S.selected = null;
+    setStatus("Station sold.");
+    syncUI();
+  });
+
+  function startWave() {
+    if (S.running || S.over) return;
+    S.wave++;
+    const spec = waveSpec(S.wave);
+    S.queue = [...spec.kinds]; S.interval = spec.interval; S.spawnTimer = 0;
+    S.running = true; S.paused = false;
+    setStatus(`Wave ${S.wave}: ${spec.kinds.length} invaders incoming` +
+      (S.wave === 2 ? " — runners are fast." : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : "."));
+    syncUI();
+  }
+  els.start.addEventListener("click", startWave);
+  els.pause.addEventListener("click", () => { S.paused = !S.paused; syncUI(); });
+  els.speed.addEventListener("click", () => { S.speed = S.speed === 1 ? 2 : 1; syncUI(); });
+  $("restart").addEventListener("click", reset);
+  $("overlay-restart").addEventListener("click", reset);
+  document.addEventListener("keydown", e => {
+    if (e.target.matches("button, summary, input, textarea")) return;
+    const types = Object.keys(STATIONS);
+    if (e.key >= "1" && e.key <= "3") { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
+    else if (e.code === "Space") { e.preventDefault(); startWave(); }
+    else if (e.key === "p" || e.key === "P") { if (S.running) { S.paused = !S.paused; syncUI(); } }
+    else if (e.key === "Escape") { S.selected = null; syncUI(); }
+  });
+
+  function burst(x, y, color, n) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * 90;
+      S.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 20,
+        life: 0.45 + Math.random() * 0.3, color, r: 1.5 + Math.random() * 2.5 });
+    }
+  }
+  function floater(x, y, text, color) {
+    S.floaters.push({ x, y, text, color, life: 0.9 });
+  }
+
+  function damage(enemy, amount, source) {
+    if (enemy.hp <= 0) return;
+    enemy.hp -= amount;
+    if (source && source.slowSeconds) { enemy.slowFactor = source.slowFactor; enemy.slowTimer = source.slowSeconds; }
+    if (enemy.hp <= 0) {
+      S.scrap += enemy.reward;
+      S.score += enemy.reward * 10 + S.wave;
+      burst(enemy.x, enemy.y, enemy.color, enemy.kind === "brute" ? 26 : 12);
+      floater(enemy.x, enemy.y - 18, "+" + enemy.reward, "#ffc857");
+    }
+  }
+
+  function update(dt) {
+    S.time += dt;
+    if (S.shake > 0) S.shake -= dt;
+
+    if (S.running && S.queue.length) {
+      S.spawnTimer -= dt;
+      if (S.spawnTimer <= 0) {
+        S.spawnTimer = S.interval;
+        const kind = S.queue.shift();
+        const st = enemyStats(kind, S.wave);
+        S.enemies.push({ ...st, maxHp: st.hp, dist: 0, x: 0, y: 0, angle: 0,
+          slowFactor: 1, slowTimer: 0, seed: Math.random() * 10 });
+      }
+    }
+
+    for (const e of S.enemies) {
+      if (e.slowTimer > 0) { e.slowTimer -= dt; if (e.slowTimer <= 0) e.slowFactor = 1; }
+      e.dist += e.speed * e.slowFactor * dt;
+      const p = posAt(e.dist); e.x = p.x; e.y = p.y; e.angle = p.angle;
+      if (e.dist >= PATH_LENGTH && e.hp > 0) {
+        e.hp = 0; e.leaked = true;
+        S.lives -= e.leak; S.shake = 0.35;
+        burst(e.x, e.y, "#fff3d6", 18);
+        floater(e.x - 10, e.y - 34, "-" + e.leak + " Egg HP", "#ff7a66");
+        if (S.lives <= 0 && !S.over) {
+          S.over = true; S.running = false;
+          els.overlayText.textContent =
+            `You held out to wave ${S.wave} with a score of ${S.score}. The invaders send their regards.`;
+          els.overlay.hidden = false;
+        }
+      }
+    }
+    S.enemies = S.enemies.filter(e => e.hp > 0);
+
+    for (const s of S.stations) {
+      const st = stationStats(s.type, s.level);
+      s.cooldown -= dt;
+      let target = null;
+      for (const e of S.enemies) {
+        if (Math.hypot(e.x - s.x, e.y - s.y) <= st.range + e.radius &&
+            (!target || e.dist > target.dist)) target = e;
+      }
+      if (target) {
+        s.angle = Math.atan2(target.y - s.y, target.x - s.x);
+        if (s.cooldown <= 0) {
+          s.cooldown = 1 / st.rate;
+          S.projectiles.push({ x: s.x + Math.cos(s.angle) * 18, y: s.y + Math.sin(s.angle) * 18,
+            tx: target.x, ty: target.y, target, stats: st, speed: st.projectileSpeed, color: st.color });
+        }
+      }
+    }
+
+    for (const p of S.projectiles) {
+      if (p.target && p.target.hp > 0) { p.tx = p.target.x; p.ty = p.target.y; }
+      const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+      const step = p.speed * dt;
+      if (d <= Math.max(step, 6)) {
+        p.done = true;
+        if (p.stats.splash) {
+          burst(p.tx, p.ty, p.color, 14);
+          for (const e of [...S.enemies])
+            if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.stats.splash + e.radius)
+              damage(e, p.stats.damage, p.stats);
+        } else if (p.target && p.target.hp > 0) {
+          damage(p.target, p.stats.damage, p.stats);
+        }
+      } else { p.x += dx / d * step; p.y += dy / d * step; }
+    }
+    S.projectiles = S.projectiles.filter(p => !p.done);
+    S.enemies = S.enemies.filter(e => e.hp > 0);
+
+    for (const p of S.particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 160 * dt; p.life -= dt; }
+    S.particles = S.particles.filter(p => p.life > 0);
+    for (const f of S.floaters) { f.y -= 26 * dt; f.life -= dt; }
+    S.floaters = S.floaters.filter(f => f.life > 0);
+
+    if (S.running && !S.queue.length && !S.enemies.length && !S.over) {
+      S.running = false;
+      const bonus = waveBonus(S.wave);
+      S.scrap += bonus;
+      setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus. Build, upgrade, then start wave ${S.wave + 1}.`);
+    }
+    syncUI();
+  }
+
+  function drawStation(s, ghost) {
+    const st = stationStats(s.type, s.level || 1);
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    if (ghost) ctx.globalAlpha = 0.65;
+    ctx.fillStyle = "rgb(0 0 0 / .28)";
+    ctx.beginPath(); ctx.ellipse(0, 16, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#33413a";
+    ctx.beginPath(); ctx.arc(0, 0, 21, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgb(255 255 255 / .18)"; ctx.stroke();
+    ctx.rotate(s.angle || 0);
+    ctx.fillStyle = "#222b26";
+    if (s.type === "cannon") ctx.fillRect(6, -6, 26, 12);
+    else if (s.type === "blaster") { ctx.fillRect(8, -3, 24, 6); }
+    ctx.rotate(-(s.angle || 0));
+    ctx.fillStyle = st.color;
+    if (s.type === "frost") {
+      ctx.beginPath();
+      ctx.moveTo(0, -20); ctx.lineTo(13, 0); ctx.lineTo(0, 20); ctx.lineTo(-13, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#e8fbff";
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, s.type === "cannon" ? 15 : 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#222b26";
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff3d6";
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    if (!ghost) {
+      ctx.fillStyle = "#fff3d6";
+      for (let i = 0; i < (s.level || 1); i++) {
+        ctx.beginPath(); ctx.arc(-8 + i * 8, 25, 2.6, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  function rangeCircle(x, y, r, ok) {
+    ctx.save();
+    ctx.fillStyle = ok ? "rgb(255 200 87 / .10)" : "rgb(255 122 102 / .12)";
+    ctx.strokeStyle = ok ? "rgb(255 200 87 / .65)" : "rgb(255 122 102 / .8)";
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function draw() {
+    ctx.save();
+    if (S.shake > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+      ctx.fillStyle = (c + r) % 2 ? "#2e4a34" : "#33523a";
+      ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+    }
+    for (const d of decor) {
+      ctx.fillStyle = d.kind < 0.7 ? "rgb(255 255 255 / .07)" : "rgb(0 0 0 / .16)";
+      ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    /* Path */
+    const pts = WAYPOINTS.map(([c, r]) => [(c + 0.5) * TILE, (r + 0.5) * TILE]);
+    for (const [w, color] of [[46, "#7d5f3d"], [38, "#99744b"]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = w;
+      ctx.lineJoin = ctx.lineCap = "round";
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgb(255 243 214 / .35)"; ctx.lineWidth = 3;
+    ctx.setLineDash([3, 20]); ctx.lineDashOffset = -S.time * 26;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+    ctx.stroke(); ctx.setLineDash([]);
+
+    /* Spawn portal */
+    const py = (WAYPOINTS[0][1] + 0.5) * TILE;
+    ctx.fillStyle = "#171d2b";
+    ctx.beginPath(); ctx.ellipse(6, py, 18, 30, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#8f7bff"; ctx.lineWidth = 3; ctx.stroke();
+
+    /* The Egg */
+    const ex = (EGG_TILE[0] + 0.5) * TILE, ey = (EGG_TILE[1] + 0.5) * TILE;
+    const glow = ctx.createRadialGradient(ex, ey, 4, ex, ey, 58);
+    glow.addColorStop(0, "rgb(255 220 140 / .5)"); glow.addColorStop(1, "rgb(255 220 140 / 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(ex, ey, 58, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#8a6b48";
+    ctx.beginPath(); ctx.ellipse(ex, ey + 24, 30, 10, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff3d6";
+    ctx.beginPath(); ctx.ellipse(ex, ey, 21, 28, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgb(190 150 90 / .55)";
+    for (const [dx, dy, r] of [[-8, -8, 3], [7, 4, 2.4], [-3, 13, 2]]) {
+      ctx.beginPath(); ctx.arc(ex + dx, ey + dy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    if (S.lives <= 10) {
+      ctx.strokeStyle = "#8a6b48"; ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ex - 12, ey - 16); ctx.lineTo(ex - 4, ey - 6); ctx.lineTo(ex - 11, ey + 2);
+      if (S.lives <= 5) { ctx.moveTo(ex + 13, ey - 10); ctx.lineTo(ex + 5, ey); ctx.lineTo(ex + 12, ey + 9); }
+      ctx.stroke();
+    }
+
+    /* Hover preview / selected range */
+    if (S.hover && !S.over && !stationAt(S.hover.col, S.hover.row)) {
+      const { col, row } = S.hover;
+      const ok = canPlaceTile(col, row, occupied()) && S.scrap >= STATIONS[S.buildType].cost;
+      ctx.fillStyle = ok ? "rgb(255 255 255 / .14)" : "rgb(255 122 102 / .22)";
+      ctx.fillRect(col * TILE + 2, row * TILE + 2, TILE - 4, TILE - 4);
+      rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[S.buildType].range, ok);
+      if (canPlaceTile(col, row, occupied()))
+        drawStation({ type: S.buildType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: 1, angle: -Math.PI / 2 }, true);
+    }
+    if (S.selected) {
+      rangeCircle(S.selected.x, S.selected.y, stationStats(S.selected.type, S.selected.level).range, true);
+      ctx.strokeStyle = "#ffc857"; ctx.lineWidth = 2;
+      ctx.strokeRect(S.selected.col * TILE + 2, S.selected.row * TILE + 2, TILE - 4, TILE - 4);
+    }
+
+    for (const s of S.stations) drawStation(s, false);
+
+    /* Invaders */
+    for (const e of S.enemies) {
+      ctx.save(); ctx.translate(e.x, e.y);
+      ctx.fillStyle = "rgb(0 0 0 / .3)";
+      ctx.beginPath(); ctx.ellipse(0, e.radius * 0.8, e.radius, e.radius * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.rotate(e.angle);
+      ctx.strokeStyle = "#26301f"; ctx.lineWidth = 3; ctx.lineCap = "round";
+      for (let i = -1; i <= 1; i++) {
+        const wig = Math.sin(S.time * 14 + e.seed + i * 2) * 5;
+        ctx.beginPath();
+        ctx.moveTo(i * e.radius * 0.55, -e.radius * 0.6); ctx.lineTo(i * e.radius * 0.55 + wig, -e.radius * 1.25);
+        ctx.moveTo(i * e.radius * 0.55, e.radius * 0.6); ctx.lineTo(i * e.radius * 0.55 - wig, e.radius * 1.25);
+        ctx.stroke();
+      }
+      ctx.fillStyle = e.color;
+      ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.15, e.radius * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgb(0 0 0 / .22)";
+      ctx.beginPath(); ctx.ellipse(-e.radius * 0.25, 0, e.radius * 0.55, e.radius * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+      if (e.kind === "brute") {
+        ctx.fillStyle = "#5e2a45";
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * 10 - 5, -e.radius * 0.75); ctx.lineTo(i * 10, -e.radius * 1.35); ctx.lineTo(i * 10 + 5, -e.radius * 0.75);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      ctx.fillStyle = "#fff";
+      for (const dy of [-0.35, 0.35]) {
+        ctx.beginPath(); ctx.arc(e.radius * 0.72, dy * e.radius, e.radius * 0.22, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#141a16";
+      for (const dy of [-0.35, 0.35]) {
+        ctx.beginPath(); ctx.arc(e.radius * 0.82, dy * e.radius, e.radius * 0.11, 0, Math.PI * 2); ctx.fill();
+      }
+      if (e.slowTimer > 0) {
+        ctx.fillStyle = "rgb(111 211 231 / .45)";
+        ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.2, e.radius * 0.95, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+      if (e.hp < e.maxHp) {
+        const w = e.radius * 2;
+        ctx.fillStyle = "rgb(0 0 0 / .55)"; ctx.fillRect(e.x - w / 2, e.y - e.radius - 13, w, 5);
+        ctx.fillStyle = e.hp / e.maxHp > 0.35 ? "#9bc53d" : "#ff7a66";
+        ctx.fillRect(e.x - w / 2, e.y - e.radius - 13, w * Math.max(0, e.hp / e.maxHp), 5);
+      }
+    }
+
+    for (const p of S.projectiles) {
+      ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(p.x - (p.tx - p.x) * 0.06, p.y - (p.ty - p.y) * 0.06);
+      ctx.lineTo(p.x, p.y); ctx.stroke();
+      ctx.fillStyle = "#fff3d6";
+      ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
+    }
+    for (const p of S.particles) {
+      ctx.globalAlpha = Math.max(0, p.life * 1.8);
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.font = "700 14px system-ui, sans-serif"; ctx.textAlign = "center";
+    for (const f of S.floaters) {
+      ctx.globalAlpha = Math.max(0, f.life);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!S.paused && !S.over) update(dt * S.speed);
+    else S.time += dt;
+    draw();
+    requestAnimationFrame(frame);
+  }
+  reset();
+  requestAnimationFrame(frame);
+}

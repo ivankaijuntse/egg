@@ -1,0 +1,67 @@
+# NOTES.md
+
+Context for agents working on Egg. For coding work, keep changes small and
+complete; update this file (reference sections) whenever behavior changes —
+see `AGENTS.md`.
+
+## Code map
+
+- `index.html` — header, canvas + game-over overlay, sidebar (stats,
+  station cards container, selected-station panel, controls, help).
+  Station cards are built by JS from `STATIONS`.
+- `style.css` — dark theme, grid layout (board + 300px sidebar, stacks
+  under 900px).
+- `game.js` — everything else, in two halves:
+  - Pure helpers (exported for Node tests): constants, `WAYPOINTS`,
+    `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
+    `stationStats`, `upgradeCost`, `sellValue`, `enemyStats`, `waveSpec`,
+    `waveBonus`, `posAt`/`PATH_LENGTH`.
+  - Browser game (guarded by `typeof document !== "undefined"`): state
+    `S`, input, `update(dt)`, canvas `draw()`, HUD sync via `syncUI()`.
+- `test/game.test.js` — `node --test`, covers placement, waves, upgrades,
+  path position.
+
+## How the game works
+
+- Map is 16×10 tiles of 60px (960×600 logical; canvas scaled by
+  devicePixelRatio). Path waypoints (tile centers):
+  `(-1,2) → (3,2) → (3,7) → (7,7) → (7,3) → (11,3) → (11,8) → (15,8)`.
+  The Egg sits on tile (15,8); invaders leak when their traveled distance
+  reaches `PATH_LENGTH`.
+- Stations can't go on path tiles (which include the Egg tile) or occupied
+  tiles. Targeting is "first" (greatest distance traveled) within
+  `range + enemy radius`. Projectiles home to their target; Cannon shells
+  explode at the last known position with splash even if the target died.
+- Economy: start 180 scrap, Egg 20 HP. Kill rewards by kind
+  (grunt 7 / runner 6 / brute 20, +1 per 4 waves); wave-clear bonus
+  `20 + 2×wave`. Sell returns 70% of total invested.
+- Stations: Blaster 50 (dmg 9, 2.8/s, range 138), Frost 70 (dmg 3,
+  1.7/s, range 122, slows to 52% speed for 1.5s), Cannon 110 (dmg 36,
+  0.55/s, range 172, splash 64). Upgrades to level 3: damage ×1.6/level,
+  range +9%/level, rate +12%/level, splash/slow also grow; upgrade cost
+  is `round(base × 0.9 × level / 5) × 5`.
+- Waves are endless and deterministic (`waveSpec`): count `6 + 2×wave`
+  (cap 60), spawn interval `max(0.32, 0.95 − 0.045×wave)`s. Runners every
+  3rd invader from wave 2, brutes every 8th from wave 3. Enemy HP scales
+  `1 + 0.3×(wave−1)` plus a quadratic term after wave 8; speed +2%/wave
+  capped at +50%. Leak damage: grunt/runner 1, brute 3.
+- Controls: click card or 1–3 to choose, click tile to build (stays
+  selected for repeat building), click station to select/upgrade/sell,
+  Space next wave, P pause, Esc/right-click deselect, 1×/2× speed toggle.
+
+## Invariants / gotchas
+
+- No dependencies, no build step — keep it that way.
+- `game.js` must stay requireable by Node: no DOM access outside the
+  browser guard.
+- Balance lives in `STATIONS`/`ENEMIES`/`waveSpec`/`enemyStats`; change
+  numbers there, not in the update loop, and note changes here.
+- `syncUI()` runs every frame from `update()`; keep it cheap (text and
+  disabled flags only).
+
+## Recent work
+
+- 2026-12-17: Initial game. Empty repo → playable tower defense with
+  3 station types, upgrades/sell, 3 invader kinds, endless scaling waves,
+  particles/floaters, pause/speed/restart, game-over overlay, tests,
+  README/AGENTS/NOTES.

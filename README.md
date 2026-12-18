@@ -1,0 +1,35 @@
+# Egg — Station Defense
+
+A web-based tower-defense game. Invaders follow a winding path across a 2D
+map toward the Egg; you place stations on the tiles around the path to stop
+them.
+
+**Play:** open `index.html` in a browser, or serve the folder with any static
+host (e.g. `python3 -m http.server`). No build step, no dependencies.
+
+## How to play
+
+- Pick a station card (or press `1`–`3`), then click any tile off the path
+  to build it. Hovering previews its range.
+- **Blaster** (50 scrap) — cheap, fast shots.
+  **Frost** (70) — slows invaders by 48%.
+  **Cannon** (110) — slow shells with splash damage.
+- Click a built station to upgrade it (up to level 3) or sell it for 70%
+  of what you put in.
+- Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next
+  wave, `P` pauses, and there's a 2× speed toggle.
+- Grunts are basic, runners are fast (wave 2+), brutes are tanky and cost
+  3 Egg HP if they get through (wave 3+). Waves scale forever — the game
+  ends when the Egg's 20 HP run out.
+
+## Files
+
+- `index.html` — page and sidebar UI
+- `style.css` — layout and theme
+- `game.js` — all game logic and canvas rendering; the pure helpers
+  (path, placement, waves, station/enemy stats) are exported for tests
+- `test/game.test.js` — run with `node --test`
+
+## For agents
+
+Read `AGENTS.md` first, then `NOTES.md`.
