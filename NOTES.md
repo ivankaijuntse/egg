@@ -51,14 +51,14 @@ see `AGENTS.md`.
 
 ## Deployment
 
-- GitHub Pages: `.github/workflows/pages.yml` deploys on push to `main`
-  (and manual dispatch), staging only `index.html`, `style.css`, `game.js`
-  into `_site`. Live URL: https://ivankaijuntse.github.io/egg/
-- Pages source must be **GitHub Actions** (repo Settings → Pages). The
-  workflow passes `enablement: true` to `configure-pages`, but the default
-  `GITHUB_TOKEN` may not be allowed to create the Pages site the first
-  time; if the first run fails at Configure Pages, set the source in
-  Settings once and re-run.
+- GitHub Pages serves the `main` branch root (Settings → Pages → Build
+  and deployment → Deploy from a branch → `main` / `(root)`). Live URL:
+  https://ivankaijuntse.github.io/egg/ — every push to `main` redeploys.
+- No Pages workflow: the GitHub connector's app token lacks the
+  `workflows` permission (pushing `.github/workflows/*` returns 403,
+  verified 2026-12-17), and branch-source Pages needs no workflow since
+  `index.html` is at the repo root. Enabling Pages itself is a one-time
+  repo-admin setting the connector also can't do.
 - The game links back to the homepage, https://ivankaijuntse.github.io/
   (repo `ivankaijuntse/ivankaijuntse.github.io`), from the header nav,
   footer, and README. Keep those links if the header/footer change.
@@ -75,9 +75,9 @@ see `AGENTS.md`.
 
 ## Recent work
 
-- 2026-12-17: GitHub Pages workflow added (deploy on push to `main` to
-  https://ivankaijuntse.github.io/egg/) and homepage links added to the
-  header, footer, and README.
+- 2026-12-17: Homepage links added to the header, footer, and README;
+  GitHub Pages set up to serve `main` root at
+  https://ivankaijuntse.github.io/egg/ (branch source — see Deployment).
 - 2026-12-17: Initial game. Empty repo → playable tower defense with
   3 station types, upgrades/sell, 3 invader kinds, endless scaling waves,
   particles/floaters, pause/speed/restart, game-over overlay, tests,

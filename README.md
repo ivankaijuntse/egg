@@ -4,8 +4,8 @@ A web-based tower-defense game. Invaders follow a winding path across a 2D
 map toward the Egg; you place stations on the tiles around the path to stop
 them.
 
-**Play:** https://ivankaijuntse.github.io/egg/ — deployed to GitHub Pages
-from `main` by `.github/workflows/pages.yml`. Or open `index.html` in a
+**Play:** https://ivankaijuntse.github.io/egg/ — GitHub Pages serving the
+`main` branch root. Or open `index.html` in a
 browser / serve the folder with any static host (e.g.
 `python3 -m http.server`). No build step, no dependencies.
 
