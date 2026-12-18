@@ -23,6 +23,17 @@ const STATIONS = {
   cannon:  { name: "Cannon", icon: "💣", cost: 110, range: 172, damage: 36, rate: 0.55,
              projectileSpeed: 340, color: "#ff7a66", splash: 64,
              blurb: "Slow shells, splash damage" },
+  flame:   { name: "Flamethrower", icon: "🔥", cost: 95, range: 110, damage: 3, rate: 5,
+             projectileSpeed: 0, color: "#ff8c42", cone: 1.2,
+             burnDps: 6, burnSeconds: 2,
+             blurb: "Cone of fire, sets invaders burning" },
+  poison:  { name: "Poison", icon: "☠️", cost: 80, range: 145, damage: 0, rate: 0.7,
+             projectileSpeed: 300, color: "#7ee081", poolRadius: 50, poolSeconds: 4,
+             poisonDps: 9, poisonSeconds: 3,
+             blurb: "Drops poison puddles on the path" },
+  farm:    { name: "Scrap Farm", icon: "🌾", cost: 100, range: 0, damage: 0, rate: 0,
+             projectileSpeed: 0, color: "#d9b45b", income: 20,
+             blurb: "Pays scrap after each cleared wave" },
 };
 
 const ENEMIES = {
@@ -68,7 +79,32 @@ function stationStats(type, level) {
     rate: +(b.rate * (1 + 0.12 * k)).toFixed(2),
     splash: b.splash ? Math.round(b.splash * (1 + 0.15 * k)) : 0,
     slowSeconds: b.slowSeconds ? +(b.slowSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
+    cone: b.cone ? +(b.cone * (1 + 0.1 * k)).toFixed(2) : 0,
+    burnDps: b.burnDps ? Math.round(b.burnDps * Math.pow(1.6, k)) : 0,
+    burnSeconds: b.burnSeconds ? +(b.burnSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
+    poolRadius: b.poolRadius ? Math.round(b.poolRadius * (1 + 0.15 * k)) : 0,
+    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * k)).toFixed(2) : 0,
+    poisonDps: b.poisonDps ? Math.round(b.poisonDps * Math.pow(1.6, k)) : 0,
+    poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
+    income: b.income ? Math.round(b.income * Math.pow(1.75, k)) : 0,
   };
+}
+
+/* Scrap paid out by farms when a wave is cleared. Farms earn nothing
+   between waves, so they can't be idly farmed before starting one. */
+function farmIncome(stations) {
+  return stations.reduce((sum, s) => sum + stationStats(s.type, s.level).income, 0);
+}
+
+/* Is a point inside a flamethrower cone? Angle is the aim direction,
+   cone is the full spread in radians. */
+function inFlameCone(sx, sy, angle, ex, ey, range, cone) {
+  const dx = ex - sx, dy = ey - sy;
+  if (Math.hypot(dx, dy) > range) return false;
+  let diff = Math.atan2(dy, dx) - angle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return Math.abs(diff) <= cone / 2;
 }
 
 function upgradeCost(type, level) {
@@ -148,7 +184,7 @@ function posAt(distance) {
 
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
-    canPlaceTile, stationStats, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, AUTO_WAVE_DELAY,
     posAt, PATH_LENGTH };
 }
@@ -199,7 +235,7 @@ if (typeof document !== "undefined") {
   function reset() {
     S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
-      over: false, stations: [], enemies: [], projectiles: [], particles: [],
+      over: false, stations: [], enemies: [], projectiles: [], pools: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
       hover: null, selected: null, time: 0, shake: 0 };
     els.overlay.hidden = true;
@@ -216,7 +252,7 @@ if (typeof document !== "undefined") {
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "station";
     btn.innerHTML = `<span class="icon">${b.icon}</span><span><strong>${b.name}</strong>` +
-      `<small>${b.blurb} · range ${b.range}</small></span><span class="cost">${b.cost} scrap</span>`;
+      `<small>${b.blurb} · ${b.income ? `+${b.income} scrap/wave` : `range ${b.range}`}</small></span><span class="cost">${b.cost} scrap</span>`;
     btn.addEventListener("click", () => { S.buildType = type; S.selected = null; syncUI(); });
     $("stations").appendChild(btn);
     cards[type] = btn;
@@ -249,10 +285,14 @@ if (typeof document !== "undefined") {
     if (sel) {
       const st = stationStats(sel.type, sel.level);
       els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}`;
-      els.selInfo.textContent =
-        `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
-        (st.splash ? ` · splash ${st.splash}` : "") +
-        (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "");
+      els.selInfo.textContent = st.income
+        ? `Pays +${st.income} scrap after each cleared wave · no attack`
+        : st.poisonDps
+          ? `Poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`
+          : `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
+            (st.splash ? ` · splash ${st.splash}` : "") +
+            (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "") +
+            (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
       const cost = upgradeCost(sel.type, sel.level);
       els.upgrade.textContent = cost === null ? "Max level" : `Upgrade · ${cost} scrap`;
       els.upgrade.disabled = cost === null || S.scrap < cost || S.over;
@@ -350,7 +390,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", e => {
     if (e.target.matches("button, summary, input, textarea")) return;
     const types = Object.keys(STATIONS);
-    if (e.key >= "1" && e.key <= "3") { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
+    if (e.key >= "1" && e.key <= String(types.length)) { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
     else if (e.code === "Space") { e.preventDefault(); startWave(); }
     else if (e.key === "p" || e.key === "P") { if (S.running) { S.paused = !S.paused; syncUI(); } }
     else if (e.key === "f" || e.key === "F") cycleSpeed();
@@ -377,6 +417,14 @@ if (typeof document !== "undefined") {
       enemy.slowFactor = 1 - (1 - source.slowFactor) * (1 - (enemy.slowResist || 0));
       enemy.slowTimer = source.slowSeconds;
     }
+    if (source && source.burnDps) {
+      enemy.burnDps = Math.max(enemy.burnDps || 0, source.burnDps);
+      enemy.burnTimer = source.burnSeconds;
+    }
+    if (source && source.poisonDps) {
+      enemy.poisonDps = Math.max(enemy.poisonDps || 0, source.poisonDps);
+      enemy.poisonTimer = source.poisonSeconds;
+    }
     if (enemy.hp <= 0) {
       S.scrap += enemy.reward;
       S.score += enemy.reward * 10 + S.wave;
@@ -398,12 +446,26 @@ if (typeof document !== "undefined") {
         const kind = S.queue.shift();
         const st = enemyStats(kind, S.wave);
         S.enemies.push({ ...st, maxHp: st.hp, dist: 0, x: 0, y: 0, angle: 0,
-          slowFactor: 1, slowTimer: 0, seed: Math.random() * 10 });
+          slowFactor: 1, slowTimer: 0, burnDps: 0, burnTimer: 0,
+          poisonDps: 0, poisonTimer: 0, seed: Math.random() * 10 });
       }
     }
 
+    /* Poison puddles keep poisoning anything standing in them. */
+    for (const pool of S.pools) {
+      pool.life -= dt;
+      for (const e of S.enemies)
+        if (e.hp > 0 && Math.hypot(e.x - pool.x, e.y - pool.y) <= pool.radius + e.radius)
+          damage(e, 0, pool.stats);
+    }
+    S.pools = S.pools.filter(p => p.life > 0);
+
     for (const e of S.enemies) {
       if (e.slowTimer > 0) { e.slowTimer -= dt; if (e.slowTimer <= 0) e.slowFactor = 1; }
+      /* Burning and poison tick down even after leaving the source. */
+      if (e.burnTimer > 0) { e.burnTimer -= dt; damage(e, e.burnDps * dt); if (e.burnTimer <= 0) e.burnDps = 0; }
+      if (e.poisonTimer > 0) { e.poisonTimer -= dt; damage(e, e.poisonDps * dt); if (e.poisonTimer <= 0) e.poisonDps = 0; }
+      if (e.hp <= 0) continue;
       e.dist += e.speed * e.slowFactor * dt;
       const p = posAt(e.dist); e.x = p.x; e.y = p.y; e.angle = p.angle;
       if (e.dist >= PATH_LENGTH && e.hp > 0) {
@@ -423,6 +485,7 @@ if (typeof document !== "undefined") {
 
     for (const s of S.stations) {
       const st = stationStats(s.type, s.level);
+      if (st.income) continue; /* farms don't attack; they pay on wave clear */
       s.cooldown -= dt;
       let target = null;
       for (const e of S.enemies) {
@@ -433,11 +496,33 @@ if (typeof document !== "undefined") {
         s.angle = Math.atan2(target.y - s.y, target.x - s.x);
         if (s.cooldown <= 0) {
           s.cooldown = 1 / st.rate;
-          S.projectiles.push({ x: s.x + Math.cos(s.angle) * 18, y: s.y + Math.sin(s.angle) * 18,
-            tx: target.x, ty: target.y, target, stats: st, speed: st.projectileSpeed, color: st.color });
+          if (st.cone) {
+            /* Flamethrower: instant cone tick on everything in the spray. */
+            s.flameUntil = S.time + 0.12;
+            for (const e of [...S.enemies])
+              if (inFlameCone(s.x, s.y, s.angle, e.x, e.y, st.range + e.radius, st.cone))
+                damage(e, st.damage, st);
+            for (let i = 0; i < 5; i++) {
+              const a = s.angle + (Math.random() - 0.5) * st.cone;
+              const d = 30 + Math.random() * (st.range - 30);
+              S.particles.push({ x: s.x + Math.cos(a) * d, y: s.y + Math.sin(a) * d,
+                vx: Math.cos(a) * 60, vy: Math.sin(a) * 60 - 30,
+                life: 0.25 + Math.random() * 0.2, color: Math.random() < 0.5 ? "#ff8c42" : "#ffc857",
+                r: 3 + Math.random() * 4 });
+            }
+          } else if (st.poisonDps) {
+            /* Poison: lob a glob at where the target is now; it lands as
+               a puddle there even if the target has moved on or died. */
+            S.projectiles.push({ x: s.x, y: s.y, tx: target.x, ty: target.y, target: null,
+              stats: st, speed: st.projectileSpeed, color: st.color });
+          } else {
+            S.projectiles.push({ x: s.x + Math.cos(s.angle) * 18, y: s.y + Math.sin(s.angle) * 18,
+              tx: target.x, ty: target.y, target, stats: st, speed: st.projectileSpeed, color: st.color });
+          }
         }
       }
     }
+    S.enemies = S.enemies.filter(e => e.hp > 0);
 
     for (const p of S.projectiles) {
       if (p.target && p.target.hp > 0) { p.tx = p.target.x; p.ty = p.target.y; }
@@ -445,7 +530,11 @@ if (typeof document !== "undefined") {
       const step = p.speed * dt;
       if (d <= Math.max(step, 6)) {
         p.done = true;
-        if (p.stats.splash) {
+        if (p.stats.poolRadius) {
+          S.pools.push({ x: p.tx, y: p.ty, radius: p.stats.poolRadius,
+            life: p.stats.poolSeconds, maxLife: p.stats.poolSeconds, stats: p.stats });
+          burst(p.tx, p.ty, p.color, 10);
+        } else if (p.stats.splash) {
           burst(p.tx, p.ty, p.color, 14);
           for (const e of [...S.enemies])
             if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.stats.splash + e.radius)
@@ -466,9 +555,14 @@ if (typeof document !== "undefined") {
     if (S.running && !S.queue.length && !S.enemies.length && !S.over) {
       S.running = false;
       const bonus = waveBonus(S.wave);
-      S.scrap += bonus;
+      const farmPay = farmIncome(S.stations);
+      S.scrap += bonus + farmPay;
+      for (const s of S.stations)
+        if (stationStats(s.type, s.level).income)
+          floater(s.x, s.y - 26, "+" + stationStats(s.type, s.level).income, "#d9b45b");
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
-      setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus. ` +
+      setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
+        (farmPay ? ` +${farmPay} from farms` : "") + `. ` +
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
                 : `Build, upgrade, then start wave ${S.wave + 1}.`));
     }
@@ -489,9 +583,36 @@ if (typeof document !== "undefined") {
     ctx.fillStyle = "#222b26";
     if (s.type === "cannon") ctx.fillRect(6, -6, 26, 12);
     else if (s.type === "blaster") { ctx.fillRect(8, -3, 24, 6); }
+    else if (s.type === "flame") { ctx.fillRect(6, -4, 22, 8); ctx.fillRect(24, -6, 6, 12); }
     ctx.rotate(-(s.angle || 0));
     ctx.fillStyle = st.color;
-    if (s.type === "frost") {
+    if (s.type === "farm") {
+      /* Tilled rows with sprouts and a coin crop. */
+      ctx.fillStyle = "#6b4f2a";
+      ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#543d20"; ctx.lineWidth = 3;
+      for (const dy of [-10, -3, 4, 11]) {
+        ctx.beginPath(); ctx.moveTo(-14, dy); ctx.lineTo(14, dy); ctx.stroke();
+      }
+      ctx.fillStyle = "#9bc53d";
+      for (const [dx, dy] of [[-9, -8], [0, -11], [9, -8], [-5, 2], [6, 1], [0, 9]]) {
+        ctx.beginPath(); ctx.ellipse(dx, dy, 3, 5, dx * 0.04, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#ffc857";
+      ctx.beginPath(); ctx.arc(0, -2, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#8a6b1f";
+      ctx.font = "800 8px system-ui, sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("$", 0, 1);
+    } else if (s.type === "poison") {
+      /* Round flask of green poison. */
+      ctx.beginPath(); ctx.arc(0, 4, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(-4, -18, 8, 12);
+      ctx.fillStyle = "#3d7a44"; ctx.fillRect(-6, -20, 12, 5);
+      ctx.fillStyle = "rgb(255 255 255 / .55)";
+      for (const [dx, dy, r] of [[-5, 2, 3], [4, 8, 2.2], [2, -2, 1.8]]) {
+        ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (s.type === "frost") {
       ctx.beginPath();
       ctx.moveTo(0, -20); ctx.lineTo(13, 0); ctx.lineTo(0, 20); ctx.lineTo(-13, 0);
       ctx.closePath(); ctx.fill();
@@ -584,14 +705,46 @@ if (typeof document !== "undefined") {
       const ok = canPlaceTile(col, row, occupied()) && S.scrap >= STATIONS[S.buildType].cost;
       ctx.fillStyle = ok ? "rgb(255 255 255 / .14)" : "rgb(255 122 102 / .22)";
       ctx.fillRect(col * TILE + 2, row * TILE + 2, TILE - 4, TILE - 4);
-      rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[S.buildType].range, ok);
+      if (STATIONS[S.buildType].range)
+        rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[S.buildType].range, ok);
       if (canPlaceTile(col, row, occupied()))
         drawStation({ type: S.buildType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: 1, angle: -Math.PI / 2 }, true);
     }
     if (S.selected) {
-      rangeCircle(S.selected.x, S.selected.y, stationStats(S.selected.type, S.selected.level).range, true);
+      const selRange = stationStats(S.selected.type, S.selected.level).range;
+      if (selRange) rangeCircle(S.selected.x, S.selected.y, selRange, true);
       ctx.strokeStyle = "#ffc857"; ctx.lineWidth = 2;
       ctx.strokeRect(S.selected.col * TILE + 2, S.selected.row * TILE + 2, TILE - 4, TILE - 4);
+    }
+
+    /* Poison puddles on the path, fading as they dry up. */
+    for (const pool of S.pools) {
+      const fade = Math.min(1, pool.life / 1);
+      ctx.fillStyle = `rgb(96 190 90 / ${0.34 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(pool.x, pool.y, pool.radius, pool.radius * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgb(160 240 140 / ${0.5 * fade})`;
+      for (let i = 0; i < 4; i++) {
+        const bx = pool.x + Math.sin(S.time * 2 + i * 1.7 + pool.x) * pool.radius * 0.55;
+        const by = pool.y + Math.cos(S.time * 1.6 + i * 2.3 + pool.y) * pool.radius * 0.36;
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.5 + Math.sin(S.time * 4 + i) * 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    /* Flamethrower spray while it is firing. */
+    for (const s of S.stations) {
+      if (s.type !== "flame" || !s.flameUntil || S.time > s.flameUntil) continue;
+      const st = stationStats(s.type, s.level);
+      for (const [scale, alpha] of [[1, 0.16], [0.72, 0.22], [0.45, 0.3]]) {
+        ctx.fillStyle = `rgb(255 140 66 / ${alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.arc(s.x, s.y, st.range * scale, s.angle - st.cone / 2, s.angle + st.cone / 2);
+        ctx.closePath(); ctx.fill();
+      }
     }
 
     for (const s of S.stations) drawStation(s, false);
@@ -643,6 +796,16 @@ if (typeof document !== "undefined") {
       if (e.slowTimer > 0) {
         ctx.fillStyle = "rgb(111 211 231 / .45)";
         ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.2, e.radius * 0.95, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      if (e.poisonTimer > 0) {
+        ctx.fillStyle = "rgb(110 220 110 / .4)";
+        ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.2, e.radius * 0.95, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      if (e.burnTimer > 0) {
+        ctx.fillStyle = `rgb(255 ${120 + Math.round(Math.sin(S.time * 18 + e.seed) * 50)} 40 / .55)`;
+        ctx.beginPath();
+        ctx.ellipse(0, -e.radius * 0.4, e.radius * 0.8, e.radius * 1.05, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
       if (e.boss) { /* crown, always upright regardless of heading */

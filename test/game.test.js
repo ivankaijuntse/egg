@@ -70,3 +70,46 @@ test("path position runs from spawn to the Egg", () => {
   const mid = g.posAt(g.PATH_LENGTH / 2);
   assert.ok(mid.x >= 0 && mid.x <= g.COLS * g.TILE);
 });
+
+test("flamethrower, poison and farm stations exist and upgrade", () => {
+  for (const type of ["flame", "poison", "farm"]) {
+    assert.ok(g.STATIONS[type], type);
+    assert.ok(g.STATIONS[type].cost > 0);
+    assert.ok(g.upgradeCost(type, 1) > 0);
+    assert.equal(g.upgradeCost(type, 3), null);
+  }
+  const flame1 = g.stationStats("flame", 1), flame3 = g.stationStats("flame", 3);
+  assert.ok(flame1.cone > 0 && flame1.burnDps > 0 && flame1.burnSeconds > 0);
+  assert.ok(flame3.damage > flame1.damage && flame3.burnDps > flame1.burnDps);
+  assert.ok(flame3.range > flame1.range && flame3.cone > flame1.cone);
+  const poison1 = g.stationStats("poison", 1), poison3 = g.stationStats("poison", 3);
+  assert.ok(poison1.poolRadius > 0 && poison1.poolSeconds > 0 && poison1.poisonDps > 0);
+  assert.ok(poison3.poisonDps > poison1.poisonDps && poison3.poolRadius > poison1.poolRadius);
+  assert.ok(poison3.poolSeconds > poison1.poolSeconds);
+  /* Attacking stations earn nothing; the farm only earns. */
+  assert.equal(g.stationStats("blaster", 1).income, 0);
+  assert.equal(g.stationStats("farm", 1).damage, 0);
+  assert.ok(g.stationStats("farm", 3).income > g.stationStats("farm", 1).income);
+});
+
+test("farm income sums farms by level and ignores attackers", () => {
+  assert.equal(g.farmIncome([]), 0);
+  assert.equal(g.farmIncome([{ type: "blaster", level: 3 }]), 0);
+  const one = g.stationStats("farm", 1).income;
+  assert.equal(g.farmIncome([{ type: "farm", level: 1 }]), one);
+  assert.equal(
+    g.farmIncome([{ type: "farm", level: 1 }, { type: "farm", level: 3 }, { type: "cannon", level: 2 }]),
+    one + g.stationStats("farm", 3).income);
+  /* A level-1 farm pays for itself within a handful of cleared waves. */
+  assert.ok(g.STATIONS.farm.cost / one <= 6);
+});
+
+test("flame cone covers its spread and range only", () => {
+  const range = 110, cone = 1.2;
+  assert.equal(g.inFlameCone(0, 0, 0, 50, 0, range, cone), true);        // dead ahead
+  assert.equal(g.inFlameCone(0, 0, 0, 50, 20, range, cone), true);       // inside spread
+  assert.equal(g.inFlameCone(0, 0, 0, 10, 50, range, cone), false);      // outside spread
+  assert.equal(g.inFlameCone(0, 0, 0, -50, 0, range, cone), false);      // behind
+  assert.equal(g.inFlameCone(0, 0, 0, range + 1, 0, range, cone), false); // out of range
+  assert.equal(g.inFlameCone(0, 0, Math.PI, -50, 0, range, cone), true); // aim wraps around
+});
