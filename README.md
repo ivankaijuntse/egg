@@ -9,8 +9,7 @@ them.
 browser / serve the folder with any static host (e.g.
 `python3 -m http.server`). No build step, no dependencies.
 
-Back to the homepage: https://ivankaijuntse.github.io/
-([repo](https://github.com/ivankaijuntse/ivankaijuntse.github.io))
+Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 ## How to play
 

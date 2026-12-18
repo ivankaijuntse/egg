@@ -59,9 +59,10 @@ see `AGENTS.md`.
   verified 2026-12-17), and branch-source Pages needs no workflow since
   `index.html` is at the repo root. Enabling Pages itself is a one-time
   repo-admin setting the connector also can't do.
-- The game links back to the homepage, https://ivankaijuntse.github.io/
-  (repo `ivankaijuntse/ivankaijuntse.github.io`), from the header nav,
-  footer, and README. Keep those links if the header/footer change.
+- Egg is listed as a project card on the homepage,
+  https://ivankaijuntse.github.io/ (repo
+  `ivankaijuntse/ivankaijuntse.github.io`, card icon `images/egg.svg`
+  there). The game itself does not link back — the homepage links here.
 
 ## Invariants / gotchas
 
@@ -75,9 +76,10 @@ see `AGENTS.md`.
 
 ## Recent work
 
-- 2026-12-17: Homepage links added to the header, footer, and README;
-  GitHub Pages set up to serve `main` root at
-  https://ivankaijuntse.github.io/egg/ (branch source — see Deployment).
+- 2026-12-17: Egg added as a project card on the homepage
+  (ivankaijuntse.github.io PR #4); GitHub Pages set up to serve `main`
+  root at https://ivankaijuntse.github.io/egg/ (branch source — see
+  Deployment).
 - 2026-12-17: Initial game. Empty repo → playable tower defense with
   3 station types, upgrades/sell, 3 invader kinds, endless scaling waves,
   particles/floaters, pause/speed/restart, game-over overlay, tests,
