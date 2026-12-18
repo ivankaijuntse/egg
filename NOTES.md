@@ -86,6 +86,15 @@ why — other agents and accounts start cold from this repo.
   (`egg.speed`/`egg.auto`) and kept across restarts. The frame loop
   substeps `update` in ≤0.05s chunks so high speeds simulate the same
   physics as 1×.
+- Save game: `localStorage` `egg.save` (versioned, `SAVE_VERSION`,
+  `serializeSave`/`parseSave` pure helpers with validation — invalid or
+  dead saves are ignored). It is a between-waves checkpoint: scrap,
+  Egg HP, score, stations (type/tile/level/invested), and `wave` = last
+  completed wave. Saved on build/upgrade/sell, wave clear, tab hide
+  while idle, and at each wave start (so closing mid-wave resumes at
+  that wave's start with pre-wave state; mid-wave builds/kills are not
+  checkpointed). On load, a valid save restores with a status message.
+  Restart / Play again clears the save; game over clears it too.
 
 ## Deployment
 
@@ -114,6 +123,12 @@ why — other agents and accounts start cold from this repo.
 
 ## Recent work
 
+- 2026-12-17: Browser save game added — autosave checkpoint in
+  localStorage between waves and at wave start, restored on load,
+  cleared by Restart/game over (see "How the game works"). Tests cover
+  save round-trip and invalid-save rejection; save/restore/restart
+  play-tested in headless Chrome. Context files updated in the same
+  change, per the standing rule.
 - 2026-12-17: Three new stations — Flamethrower (cone spray + burning),
   Poison (puddles dropped on the path, poison damage over time), and
   Scrap Farm (pays scrap on wave clear, no attack); see "How the game

@@ -63,6 +63,30 @@ test("speed cycles 1-2-4-8 and auto-wave delay is set", () => {
   assert.ok(g.AUTO_WAVE_DELAY > 0);
 });
 
+test("save round-trips and rejects invalid saves", () => {
+  const state = { scrap: 321, lives: 17, wave: 9, score: 12345, stations: [
+    { type: "blaster", col: 2, row: 1, level: 2, invested: 95, x: 150, y: 90 },
+    { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
+  ] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.deepEqual(parsed, { scrap: 321, lives: 17, wave: 9, score: 12345, stations: [
+    { type: "blaster", col: 2, row: 1, level: 2, invested: 95 },
+    { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
+  ] });
+  assert.equal(g.parseSave(null), null);
+  assert.equal(g.parseSave("not json"), null);
+  assert.equal(g.parseSave(JSON.stringify({ v: 99 })), null);
+  const bad = (patch) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [], ...patch }));
+  assert.equal(bad({ lives: 0 }), null); // dead run doesn't restore
+  assert.equal(bad({ stations: [{ type: "laser", col: 0, row: 0, level: 1, invested: 1 }] }), null);
+  assert.equal(bad({ stations: [{ type: "blaster", col: 0, row: 2, level: 1, invested: 50 }] }), null); // on path
+  assert.equal(bad({ stations: [
+    { type: "blaster", col: 0, row: 0, level: 1, invested: 50 },
+    { type: "frost", col: 0, row: 0, level: 1, invested: 70 }] }), null); // duplicate tile
+  assert.ok(bad({})); // fresh-game save is valid
+});
+
 test("path position runs from spawn to the Egg", () => {
   const start = g.posAt(0), end = g.posAt(g.PATH_LENGTH);
   assert.ok(start.x < 0 && end.x > 900);

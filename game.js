@@ -164,6 +164,44 @@ function nextSpeed(speed) {
 /* Seconds between a cleared wave and the auto-started next wave. */
 const AUTO_WAVE_DELAY = 2;
 
+/* Saved game (localStorage "egg.save"): a between-waves checkpoint.
+   `wave` is the last completed wave, so resuming starts at wave + 1
+   with the saved stations, scrap, Egg HP and score. A checkpoint is
+   also taken when a wave starts, so closing the tab mid-wave resumes
+   at the start of that wave rather than losing the run. */
+const SAVE_VERSION = 1;
+function serializeSave(state) {
+  return JSON.stringify({
+    v: SAVE_VERSION,
+    scrap: state.scrap, lives: state.lives, wave: state.wave, score: state.score,
+    stations: state.stations.map(s => ({
+      type: s.type, col: s.col, row: s.row, level: s.level, invested: s.invested,
+    })),
+  });
+}
+function parseSave(json) {
+  let d;
+  try { d = JSON.parse(json); } catch { return null; }
+  if (!d || d.v !== SAVE_VERSION) return null;
+  const num = (x, min, max) => Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : null;
+  const scrap = num(d.scrap, 0, 1e9), lives = num(d.lives, 0, 20);
+  const wave = num(d.wave, 0, 1e6), score = num(d.score, 0, 1e12);
+  if (scrap === null || !lives || wave === null || score === null) return null;
+  if (!Array.isArray(d.stations) || d.stations.length > COLS * ROWS) return null;
+  const occupied = new Set(), stations = [];
+  for (const s of d.stations) {
+    if (!s || !STATIONS[s.type]) return null;
+    const col = num(s.col, -1, COLS), row = num(s.row, -1, ROWS);
+    const level = num(s.level, 0, MAX_LEVEL), invested = num(s.invested, 0, 1e9);
+    if (col === null || row === null || !level || invested === null) return null;
+    if (!canPlaceTile(col, row, occupied)) return null;
+    occupied.add(tileKey(col, row));
+    stations.push({ type: s.type, col, row, level,
+      invested: Math.max(invested, STATIONS[s.type].cost) });
+  }
+  return { scrap, lives, wave, score, stations };
+}
+
 /* Pixel-space path segments for movement. */
 const SEGMENTS = [];
 let PATH_LENGTH = 0;
@@ -185,7 +223,7 @@ function posAt(distance) {
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
-    SPEEDS, nextSpeed, AUTO_WAVE_DELAY,
+    SPEEDS, nextSpeed, AUTO_WAVE_DELAY, SAVE_VERSION, serializeSave, parseSave,
     posAt, PATH_LENGTH };
 }
 
@@ -231,17 +269,45 @@ if (typeof document !== "undefined") {
     } catch { /* ignore */ }
   }
 
+  /* Autosave: checkpoint between waves and at each wave start, so the
+     run resumes whenever the player comes back. Restart clears it. */
+  function saveGame() {
+    if (!S || S.over || S.running) return;
+    try { localStorage.setItem("egg.save", serializeSave(S)); } catch { /* ignore */ }
+  }
+  function clearSave() {
+    try { localStorage.removeItem("egg.save"); } catch { /* ignore */ }
+  }
+  function loadSave() {
+    try { return parseSave(localStorage.getItem("egg.save")); } catch { return null; }
+  }
+
   let S;
-  function reset() {
+  function reset(fresh) {
+    if (fresh) clearSave();
+    const saved = fresh ? null : loadSave();
     S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
       over: false, stations: [], enemies: [], projectiles: [], pools: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
       hover: null, selected: null, time: 0, shake: 0 };
+    if (saved) {
+      S.scrap = saved.scrap; S.lives = saved.lives;
+      S.wave = saved.wave; S.score = saved.score;
+      S.stations = saved.stations.map(s => ({ ...s,
+        x: (s.col + 0.5) * TILE, y: (s.row + 0.5) * TILE, cooldown: 0, angle: -Math.PI / 2 }));
+    }
     els.overlay.hidden = true;
-    setStatus("Pick a station, then click a tile off the path to build it. Start wave 1 when ready.");
+    setStatus(saved
+      ? `Saved game restored — wave ${S.wave} cleared, ${S.stations.length} station${S.stations.length === 1 ? "" : "s"} standing. Start wave ${S.wave + 1} when ready, or Restart for a fresh game.`
+      : "Pick a station, then click a tile off the path to build it. Start wave 1 when ready.");
     syncUI();
   }
+  /* Last-chance save when leaving mid-build; mid-wave the wave-start
+     checkpoint already in storage is the resume point. */
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && S && !S.running) saveGame();
+  });
   const occupied = () => new Set(S.stations.map(s => tileKey(s.col, s.row)));
   const stationAt = (col, row) => S.stations.find(s => s.col === col && s.row === row);
   function setStatus(msg) { els.status.textContent = msg; }
@@ -314,7 +380,7 @@ if (typeof document !== "undefined") {
       level: 1, invested: base.cost, cooldown: 0, angle: -Math.PI / 2 });
     burst((col + 0.5) * TILE, (row + 0.5) * TILE, base.color, 10);
     setStatus(`${base.name} built. ${S.scrap >= base.cost ? "Click another tile to build more, or start the wave." : "Start the wave when ready."}`);
-    syncUI();
+    saveGame(); syncUI();
   }
 
   function tileFromEvent(e) {
@@ -342,7 +408,7 @@ if (typeof document !== "undefined") {
     S.scrap -= cost; sel.invested += cost; sel.level++;
     burst(sel.x, sel.y, STATIONS[sel.type].color, 16);
     setStatus(`${STATIONS[sel.type].name} upgraded to level ${sel.level}.`);
-    syncUI();
+    saveGame(); syncUI();
   });
   els.sell.addEventListener("click", () => {
     const sel = S.selected; if (!sel) return;
@@ -350,12 +416,13 @@ if (typeof document !== "undefined") {
     S.stations = S.stations.filter(s => s !== sel);
     S.selected = null;
     setStatus("Station sold.");
-    syncUI();
+    saveGame(); syncUI();
   });
 
   function startWave() {
     if (S.running || S.over) return;
     S.autoTimer = null;
+    saveGame(); /* checkpoint: closing mid-wave resumes at this wave */
     S.wave++;
     const spec = waveSpec(S.wave);
     S.queue = [...spec.kinds]; S.interval = spec.interval; S.spawnTimer = 0;
@@ -385,8 +452,8 @@ if (typeof document !== "undefined") {
   els.pause.addEventListener("click", () => { S.paused = !S.paused; syncUI(); });
   els.speed.addEventListener("click", cycleSpeed);
   els.auto.addEventListener("click", toggleAuto);
-  $("restart").addEventListener("click", reset);
-  $("overlay-restart").addEventListener("click", reset);
+  $("restart").addEventListener("click", () => reset(true));
+  $("overlay-restart").addEventListener("click", () => reset(true));
   document.addEventListener("keydown", e => {
     if (e.target.matches("button, summary, input, textarea")) return;
     const types = Object.keys(STATIONS);
@@ -474,7 +541,7 @@ if (typeof document !== "undefined") {
         burst(e.x, e.y, "#fff3d6", 18);
         floater(e.x - 10, e.y - 34, "-" + e.leak + " Egg HP", "#ff7a66");
         if (S.lives <= 0 && !S.over) {
-          S.over = true; S.running = false; S.autoTimer = null;
+          S.over = true; S.running = false; S.autoTimer = null; clearSave();
           els.overlayText.textContent =
             `You held out to wave ${S.wave} with a score of ${S.score}. The invaders send their regards.`;
           els.overlay.hidden = false;
@@ -561,6 +628,7 @@ if (typeof document !== "undefined") {
         if (stationStats(s.type, s.level).income)
           floater(s.x, s.y - 26, "+" + stationStats(s.type, s.level).income, "#d9b45b");
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
+      saveGame();
       setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
         (farmPay ? ` +${farmPay} from farms` : "") + `. ` +
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`

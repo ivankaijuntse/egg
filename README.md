@@ -30,6 +30,9 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   wave, `P` pauses, `F` cycles game speed (1×/2×/4×/8×), and `A` toggles
   auto wave — the next wave starts itself 2 seconds after you clear one.
   Speed and auto-wave choices are remembered between visits.
+- Your game **auto-saves in the browser** between waves (and at each wave
+  start): close the tab and come back whenever to resume your run.
+  Restart clears the save and starts fresh.
 - Grunts are basic, runners are fast (wave 2+), brutes are tanky and cost
   3 Egg HP if they get through (wave 3+).
 - A **boss** closes every 5th wave and a **big boss** every 25th. They
