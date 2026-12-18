@@ -2,7 +2,10 @@
 
 Egg is a dependency-free, no-build web game: a tower defense where the
 player places stations on a 2D map to stop invaders walking a path toward
-the Egg. Open `index.html` or serve the folder statically to play.
+the Egg. Open `index.html` or serve the folder statically to play. It is
+deployed to GitHub Pages at https://ivankaijuntse.github.io/egg/ on push
+to `main` (`.github/workflows/pages.yml`; see NOTES.md "Deployment"), and
+links back to the homepage at https://ivankaijuntse.github.io/.
 
 ## Read first
 

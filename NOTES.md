@@ -49,6 +49,20 @@ see `AGENTS.md`.
   selected for repeat building), click station to select/upgrade/sell,
   Space next wave, P pause, Esc/right-click deselect, 1×/2× speed toggle.
 
+## Deployment
+
+- GitHub Pages: `.github/workflows/pages.yml` deploys on push to `main`
+  (and manual dispatch), staging only `index.html`, `style.css`, `game.js`
+  into `_site`. Live URL: https://ivankaijuntse.github.io/egg/
+- Pages source must be **GitHub Actions** (repo Settings → Pages). The
+  workflow passes `enablement: true` to `configure-pages`, but the default
+  `GITHUB_TOKEN` may not be allowed to create the Pages site the first
+  time; if the first run fails at Configure Pages, set the source in
+  Settings once and re-run.
+- The game links back to the homepage, https://ivankaijuntse.github.io/
+  (repo `ivankaijuntse/ivankaijuntse.github.io`), from the header nav,
+  footer, and README. Keep those links if the header/footer change.
+
 ## Invariants / gotchas
 
 - No dependencies, no build step — keep it that way.
@@ -61,6 +75,9 @@ see `AGENTS.md`.
 
 ## Recent work
 
+- 2026-12-17: GitHub Pages workflow added (deploy on push to `main` to
+  https://ivankaijuntse.github.io/egg/) and homepage links added to the
+  header, footer, and README.
 - 2026-12-17: Initial game. Empty repo → playable tower defense with
   3 station types, upgrades/sell, 3 invader kinds, endless scaling waves,
   particles/floaters, pause/speed/restart, game-over overlay, tests,
