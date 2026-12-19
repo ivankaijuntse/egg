@@ -114,16 +114,73 @@ function upgradeCost(type, level) {
 
 function sellValue(invested) { return Math.floor(invested * 0.7); }
 
+/* "First" targeting: the living enemy furthest along the path within
+   range. Enemies killed earlier in the same substep stay in the list
+   until it is filtered, so hp <= 0 must be skipped or stations waste
+   shots on corpses. */
+function pickTarget(enemies, x, y, range) {
+  let target = null;
+  for (const e of enemies) {
+    if (e.hp > 0 && Math.hypot(e.x - x, e.y - y) <= range + e.radius &&
+        (!target || e.dist > target.dist)) target = e;
+  }
+  return target;
+}
+
+/* Advance a repeating timer (station cooldown, spawn interval) by dt.
+   Firing carries the overshoot into the next period (timer + period,
+   not a reset to period) so fire/spawn rates don't depend on frame
+   rate or game speed. While inactive the timer clamps at 0 instead of
+   banking shots/spawns for when a target or queue appears. */
+function tickTimer(timer, dt, period, active) {
+  timer -= dt;
+  if (timer > 0) return { timer, fire: false };
+  if (!active) return { timer: 0, fire: false };
+  return { timer: timer + period, fire: true };
+}
+
+/* Apply a station's slow/burn/poison effect to an enemy. A weaker
+   application never overwrites, shortens, or extends a stronger active
+   effect; an equal or stronger one refreshes without shortening. */
+function applyEffect(enemy, source) {
+  if (!source) return;
+  if (source.slowSeconds) {
+    /* Bosses resist frost: only part of the slow applies. */
+    const factor = 1 - (1 - source.slowFactor) * (1 - (enemy.slowResist || 0));
+    if (!(enemy.slowTimer > 0) || factor <= enemy.slowFactor) {
+      enemy.slowFactor = factor;
+      enemy.slowTimer = Math.max(enemy.slowTimer || 0, source.slowSeconds);
+    }
+  }
+  if (source.burnDps && (!(enemy.burnTimer > 0) || source.burnDps >= enemy.burnDps)) {
+    enemy.burnDps = source.burnDps;
+    enemy.burnTimer = Math.max(enemy.burnTimer || 0, source.burnSeconds);
+  }
+  if (source.poisonDps && (!(enemy.poisonTimer > 0) || source.poisonDps >= enemy.poisonDps)) {
+    enemy.poisonDps = source.poisonDps;
+    enemy.poisonTimer = Math.max(enemy.poisonTimer || 0, source.poisonSeconds);
+  }
+}
+
 function enemyStats(kind, wave) {
   const b = ENEMIES[kind];
   /* Bosses scale on their own curve so they stay ahead of brutes without
-     the quadratic regular-enemy scaling making them unkillable. */
+     the quadratic regular-enemy scaling making them unkillable. The
+     regular boss grows faster per wave than the big boss, so its HP is
+     capped at half the next big boss's HP: the big boss must always be
+     the bigger threat (uncapped, the boss overtook it from ~wave 35). */
   const hpScale = kind === "boss" ? Math.pow(1.55, Math.max(0, wave / 5 - 1))
     : kind === "bigboss" ? Math.pow(1.9, Math.max(0, wave / 25 - 1))
     : 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03;
+  let hp = Math.round(b.hp * hpScale);
+  if (kind === "boss") {
+    const nextBigWave = Math.ceil((wave + 1) / 25) * 25;
+    const nextBigHp = ENEMIES.bigboss.hp * Math.pow(1.9, nextBigWave / 25 - 1);
+    hp = Math.min(hp, Math.floor(nextBigHp / 2));
+  }
   return {
     ...b, kind,
-    hp: Math.round(b.hp * hpScale),
+    hp,
     speed: b.boss ? b.speed
       : Math.round(b.speed * (1 + Math.min(0.5, (wave - 1) * 0.02))),
     reward: b.reward + Math.floor(wave / 4),
@@ -241,7 +298,8 @@ function posAt(distance) {
 
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
+    enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
     posAt, PATH_LENGTH };
@@ -500,19 +558,7 @@ if (typeof document !== "undefined") {
   function damage(enemy, amount, source) {
     if (enemy.hp <= 0) return;
     enemy.hp -= amount;
-    if (source && source.slowSeconds) {
-      /* Bosses resist frost: only part of the slow applies. */
-      enemy.slowFactor = 1 - (1 - source.slowFactor) * (1 - (enemy.slowResist || 0));
-      enemy.slowTimer = source.slowSeconds;
-    }
-    if (source && source.burnDps) {
-      enemy.burnDps = Math.max(enemy.burnDps || 0, source.burnDps);
-      enemy.burnTimer = source.burnSeconds;
-    }
-    if (source && source.poisonDps) {
-      enemy.poisonDps = Math.max(enemy.poisonDps || 0, source.poisonDps);
-      enemy.poisonTimer = source.poisonSeconds;
-    }
+    applyEffect(enemy, source);
     if (enemy.hp <= 0) {
       S.scrap += enemy.reward;
       S.score += enemy.reward * 10 + S.wave;
@@ -528,9 +574,9 @@ if (typeof document !== "undefined") {
     if (S.shake > 0) S.shake -= dt;
 
     if (S.running && S.queue.length) {
-      S.spawnTimer -= dt;
-      if (S.spawnTimer <= 0) {
-        S.spawnTimer = S.interval;
+      const spawn = tickTimer(S.spawnTimer, dt, S.interval, true);
+      S.spawnTimer = spawn.timer;
+      if (spawn.fire) {
         const kind = S.queue.shift();
         const st = enemyStats(kind, S.wave);
         S.enemies.push({ ...st, maxHp: st.hp, dist: 0, x: 0, y: 0, angle: 0,
@@ -574,21 +620,17 @@ if (typeof document !== "undefined") {
     for (const s of S.stations) {
       const st = stationStats(s.type, s.level);
       if (st.income) continue; /* farms don't attack; they pay on wave clear */
-      s.cooldown -= dt;
-      let target = null;
-      for (const e of S.enemies) {
-        if (Math.hypot(e.x - s.x, e.y - s.y) <= st.range + e.radius &&
-            (!target || e.dist > target.dist)) target = e;
-      }
+      const target = pickTarget(S.enemies, s.x, s.y, st.range);
+      const tick = tickTimer(s.cooldown, dt, 1 / st.rate, !!target);
+      s.cooldown = tick.timer;
       if (target) {
         s.angle = Math.atan2(target.y - s.y, target.x - s.x);
-        if (s.cooldown <= 0) {
-          s.cooldown = 1 / st.rate;
+        if (tick.fire) {
           if (st.cone) {
             /* Flamethrower: instant cone tick on everything in the spray. */
             s.flameUntil = S.time + 0.12;
             for (const e of [...S.enemies])
-              if (inFlameCone(s.x, s.y, s.angle, e.x, e.y, st.range + e.radius, st.cone))
+              if (e.hp > 0 && inFlameCone(s.x, s.y, s.angle, e.x, e.y, st.range + e.radius, st.cone))
                 damage(e, st.damage, st);
             for (let i = 0; i < 5; i++) {
               const a = s.angle + (Math.random() - 0.5) * st.cone;

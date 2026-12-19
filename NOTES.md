@@ -21,7 +21,8 @@ why — other agents and accounts start cold from this repo.
   - Pure helpers (exported for Node tests): constants, `WAYPOINTS`,
     `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
-    `sellValue`, `enemyStats`, `waveSpec`, `waveBonus`,
+    `sellValue`, `pickTarget`, `tickTimer`, `applyEffect`,
+    `enemyStats`, `waveSpec`, `waveBonus`,
     `isPrimaryPointer`, `investedFor`, `serializeSave`/`parseSave`,
     `posAt`/`PATH_LENGTH`.
   - Browser game (guarded by `typeof document !== "undefined"`): state
@@ -39,7 +40,11 @@ why — other agents and accounts start cold from this repo.
   reaches `PATH_LENGTH`.
 - Stations can't go on path tiles (which include the Egg tile) or occupied
   tiles. Targeting is "first" (greatest distance traveled) within
-  `range + enemy radius`. Projectiles home to their target; Cannon shells
+  `range + enemy radius`, skipping enemies already killed earlier in the
+  same substep (`pickTarget`). Station cooldowns and the spawn timer
+  carry their overshoot into the next period (`tickTimer`), so fire and
+  spawn rates don't depend on frame rate or game speed; idle stations
+  bank no shots. Projectiles home to their target; Cannon shells
   explode at the last known position with splash even if the target died.
 - Economy: start 180 scrap, Egg 20 HP. Kill rewards by kind
   (grunt 7 / runner 6 / brute 20 / boss 140 / big boss 550, +1 per
@@ -56,7 +61,9 @@ why — other agents and accounts start cold from this repo.
   attack, range 0; pays 20 scrap on each wave clear, summed by
   `farmIncome` — nothing between waves, so it can't be idly farmed).
   Burn and poison are per-enemy damage-over-time timers applied through
-  `damage()`; the stronger dps wins on reapplication. Upgrades to
+  `damage()`/`applyEffect`; a weaker slow/burn/poison application never
+  overwrites, shortens, or extends a stronger active effect, and an
+  equal or stronger one refreshes without shortening. Upgrades to
   level 3: damage ×1.6/level, range +9%/level, rate +12%/level,
   splash/slow/burn/poison/pool also grow, farm income ×1.75/level
   (20/35/61); upgrade cost is `round(base × 0.9 × level / 5) × 5`.
@@ -70,7 +77,11 @@ why — other agents and accounts start cold from this repo.
   so escorts shield it under "first" targeting. Boss: 950 base HP
   scaling ×1.55 per 5 waves, speed 27, radius 27, leak 5, frost
   resistance 55%. Big boss: 12000 base HP scaling ×1.9 per 25 waves,
-  speed 21, radius 36, leak 10, frost resistance 75%. Boss HP uses its
+  speed 21, radius 36, leak 10, frost resistance 75%. Regular-boss HP is
+  capped at half the next big boss's HP (the uncapped ×1.55 curve
+  overtook the big boss from ~wave 35; the cap binds from wave 35, so
+  early balance is unchanged and boss HP plateaus within each 25-wave
+  cycle once capped). Boss HP uses its
   own curve in `enemyStats` (not the quadratic regular scaling) and boss
   speed does not scale. Frost slow on a boss is
   `1 − (1 − slowFactor) × (1 − slowResist)`. The start-wave button and
@@ -130,6 +141,18 @@ why — other agents and accounts start cold from this repo.
   disabled flags only).
 
 ## Recent work
+
+- 2026-12-18: Simulation correctness fixes (board #35, from review #29
+  items 2, 4, 5, 6): targeting skips enemies killed earlier in the same
+  substep (`pickTarget`); station cooldowns and the spawn timer carry
+  overshoot instead of resetting (`tickTimer`), so DPS/spawn rate no
+  longer depend on frame rate or speed, and idle stations bank no
+  shots; weaker slow/burn/poison applications no longer overwrite,
+  shorten, or extend stronger active effects (`applyEffect`); regular
+  boss HP is capped at half the next big boss's HP so it can never
+  overtake the big boss (invariant tested to wave 200, early boss HP
+  unchanged). Pure helpers exported for tests; `node --test` 17/17.
+  Context files updated in the same change, per the standing rule.
 
 - 2026-12-18: Input + save hardening (board #34, review findings #29
   items 1/3, #30 item 1): `pointerdown` now ignores non-primary buttons

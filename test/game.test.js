@@ -189,3 +189,77 @@ test("parseSave derives invested from type and level, ignoring the file", () => 
     for (let level = 1; level <= 3; level++)
       assert.ok(Number.isFinite(g.investedFor(type, level)), `${type} ${level}`);
 });
+
+test("targeting skips enemies already killed this substep", () => {
+  const dead = { hp: 0, x: 50, y: 0, radius: 16, dist: 900 };
+  const alive = { hp: 10, x: 60, y: 0, radius: 16, dist: 800 };
+  const behind = { hp: 10, x: 40, y: 0, radius: 16, dist: 700 };
+  assert.equal(g.pickTarget([dead, alive, behind], 0, 0, 138), alive);
+  assert.equal(g.pickTarget([dead], 0, 0, 138), null);
+  assert.equal(g.pickTarget([alive], 0, 0, 10), null); // out of range + radius
+});
+
+test("fire/spawn timers carry overshoot, so rate is frame-rate independent", () => {
+  const shotsIn = (dt, seconds, rate) => {
+    let timer = 0, shots = 0;
+    for (let t = 0; t < seconds; t += dt) {
+      const tick = g.tickTimer(timer, dt, 1 / rate, true);
+      timer = tick.timer;
+      if (tick.fire) shots++;
+    }
+    return shots;
+  };
+  /* Blaster: 2.8/s for 60s = 168 shots, at 60fps and at the 0.05s
+     substep cap alike (discarding overshoot gave ~151 at dt=0.05). */
+  assert.ok(Math.abs(shotsIn(1 / 60, 60, 2.8) - 168) <= 1);
+  assert.ok(Math.abs(shotsIn(0.05, 60, 2.8) - 168) <= 1);
+  /* Idle time banks no shots: ready at once, then a full period. */
+  let tick = g.tickTimer(0, 5, 0.5, false);
+  assert.deepEqual(tick, { timer: 0, fire: false });
+  tick = g.tickTimer(tick.timer, 0.05, 0.5, true);
+  assert.equal(tick.fire, true);
+  assert.ok(tick.timer > 0.4);
+});
+
+test("weaker slow/burn/poison never overwrite or shorten stronger effects", () => {
+  const e = { slowFactor: 1, slowTimer: 0, burnDps: 0, burnTimer: 0, poisonDps: 0, poisonTimer: 0 };
+  const strong = { slowFactor: 0.52, slowSeconds: 2.4, burnDps: 15, burnSeconds: 3.2, poisonDps: 23, poisonSeconds: 4.8 };
+  const weak = { slowFactor: 0.52, slowSeconds: 1.5, burnDps: 6, burnSeconds: 2, poisonDps: 9, poisonSeconds: 3 };
+  g.applyEffect(e, strong);
+  g.applyEffect(e, weak);
+  assert.equal(e.slowTimer, 2.4);
+  assert.deepEqual([e.burnDps, e.burnTimer], [15, 3.2]);
+  assert.deepEqual([e.poisonDps, e.poisonTimer], [23, 4.8]);
+  /* Equal strength refreshes, stronger replaces; neither shortens. */
+  e.burnTimer = 1;
+  g.applyEffect(e, { burnDps: 15, burnSeconds: 3.2 });
+  assert.equal(e.burnTimer, 3.2);
+  e.slowTimer = 2;
+  g.applyEffect(e, { slowFactor: 0.4, slowSeconds: 1 });
+  assert.deepEqual([e.slowFactor, e.slowTimer], [0.4, 2]);
+  /* After expiry a weaker effect applies normally; frost resist applies. */
+  e.burnTimer = 0; e.burnDps = 0;
+  g.applyEffect(e, weak);
+  assert.deepEqual([e.burnDps, e.burnTimer], [6, 2]);
+  const boss = { slowFactor: 1, slowTimer: 0, slowResist: 0.55 };
+  g.applyEffect(boss, { slowFactor: 0.52, slowSeconds: 1.5 });
+  assert.ok(Math.abs(boss.slowFactor - (1 - 0.48 * 0.45)) < 1e-9);
+});
+
+test("boss HP stays below the next big boss at every wave", () => {
+  for (let wave = 5; wave <= 200; wave += 5) {
+    const nextBig = Math.ceil((wave + 1) / 25) * 25;
+    assert.ok(g.enemyStats("boss", wave).hp < g.enemyStats("bigboss", nextBig).hp,
+      `wave ${wave}`);
+  }
+  /* Early balance unchanged; the cap binds from wave 35. */
+  assert.equal(g.enemyStats("boss", 5).hp, 950);
+  assert.equal(g.enemyStats("boss", 20).hp, 3538);
+  assert.equal(g.enemyStats("boss", 45).hp, 11400); // half of big boss 50
+  let prev = 0;
+  for (let wave = 5; wave <= 200; wave += 5) {
+    const hp = g.enemyStats("boss", wave).hp;
+    assert.ok(hp >= prev, `boss HP monotonic at wave ${wave}`);
+    prev = hp;
+  }
+});
