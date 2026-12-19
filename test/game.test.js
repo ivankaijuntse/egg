@@ -263,3 +263,27 @@ test("boss HP stays below the next big boss at every wave", () => {
     prev = hp;
   }
 });
+
+test("stationStats is memoized and frozen per type and level", () => {
+  for (const type of Object.keys(g.STATIONS))
+    for (let level = 1; level <= g.MAX_LEVEL; level++) {
+      const stats = g.stationStats(type, level);
+      assert.equal(g.stationStats(type, level), stats); // same object
+      assert.ok(Object.isFrozen(stats));
+      assert.equal(stats.level, level);
+    }
+  /* Distinct combos stay distinct, values unchanged by caching. */
+  assert.notEqual(g.stationStats("cannon", 1), g.stationStats("cannon", 2));
+  assert.notEqual(g.stationStats("cannon", 1), g.stationStats("blaster", 1));
+  assert.equal(g.stationStats("farm", 1).income, 20);
+  assert.equal(g.stationStats("farm", 3).income, 61);
+  assert.throws(() => { g.stationStats("blaster", 1).damage = 999; }, TypeError);
+  assert.equal(g.stationStats("blaster", 1).damage, 9);
+});
+
+test("PATH_PTS holds the waypoint centers in pixel space", () => {
+  assert.equal(g.PATH_PTS.length, 8);
+  assert.deepEqual(g.PATH_PTS[0], [-0.5 * g.TILE, 2.5 * g.TILE]);
+  assert.deepEqual(g.PATH_PTS[g.PATH_PTS.length - 1], [15.5 * g.TILE, 8.5 * g.TILE]);
+  assert.ok(Object.isFrozen(g.PATH_PTS));
+});
