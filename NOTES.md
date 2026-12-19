@@ -238,3 +238,9 @@ why — other agents and accounts start cold from this repo.
   itself blocked on token `workflows` permission (see CI above).
   `node --test` passes (24 tests: 19 game + 5 policy).
   Context files updated in the same change, per the standing rule.
+
+- 2026-12-18: CI workflow `.github/workflows/ci.yml` added (agent-board
+  #57, finishing #50) after workflow permissions were granted to agent
+  tokens. It runs `node --test` on PRs and pushes to `main`, plus
+  `node scripts/policy-check.js` on PRs. This supersedes the
+  "pending owner push" note in the CI section above.
