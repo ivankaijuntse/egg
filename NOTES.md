@@ -18,7 +18,7 @@ why — other agents and accounts start cold from this repo.
 - `style.css` — dark theme, grid layout (board + 300px sidebar, stacks
   under 900px).
 - `game.js` — everything else, in two halves:
-  - Pure helpers (exported for Node tests): constants, `WAYPOINTS`,
+  - Pure helpers (exported for Node tests): constants, `WAYPOINTS`/`PATH_PTS` (pixel-space, hoisted),
     `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
     `sellValue`, `pickTarget`, `tickTimer`, `applyEffect`,
@@ -137,8 +137,10 @@ why — other agents and accounts start cold from this repo.
   browser guard.
 - Balance lives in `STATIONS`/`ENEMIES`/`waveSpec`/`enemyStats`; change
   numbers there, not in the update loop, and note changes here.
-- `syncUI()` runs every frame from `update()`; keep it cheap (text and
-  disabled flags only).
+- `syncUI()` runs once per frame from `frame()`, after the simulation
+  substeps (input handlers also call it directly); keep it cheap (text
+  and disabled flags only). `stationStats` returns one memoized frozen
+  object per type+level — callers must treat stats as read-only.
 
 ## Recent work
 
@@ -162,6 +164,13 @@ why — other agents and accounts start cold from this repo.
   from type+level. Adversarial save tests added; `node --test` passes
   (13 tests). Context files updated in the same change.
 
+- 2026-12-18: Perf tidy, behavior unchanged — `stationStats` memoized
+  per type+level (frozen objects), `syncUI()` once per frame after
+  substeps instead of per substep, single `occupied()`/`canPlaceTile`
+  per hover draw, hoisted `PATH_PTS`, and one farm-income lookup per
+  station on wave clear (reused for floater + total). Tests pin the
+  cache identity/frozen stats and `PATH_PTS`; `node --test` passes.
+  Context files updated in the same change, per the standing rule.
 - 2026-12-17: Browser save game added — autosave checkpoint in
   localStorage between waves and at wave start, restored on load,
   cleared by Restart/game over (see "How the game works"). Tests cover

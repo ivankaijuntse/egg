@@ -12,6 +12,10 @@ const MAX_LEVEL = 3;
 /* Path in tile coordinates (centers). Invaders enter off-screen left
    and finish at the Egg tile on the right. */
 const WAYPOINTS = [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 3], [11, 3], [11, 8], [15, 8]];
+/* Waypoints in pixel space, hoisted so draw() doesn't rebuild them
+   every frame. Frozen: callers only read. */
+const PATH_PTS = Object.freeze(WAYPOINTS.map(([c, r]) =>
+  Object.freeze([(c + 0.5) * TILE, (r + 0.5) * TILE])));
 const EGG_TILE = [15, 8];
 
 const STATIONS = {
@@ -69,9 +73,16 @@ function canPlaceTile(col, row, occupied) {
     !PATH_TILES.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
 }
 
+/* Only 6 types x 3 levels exist, and callers treat stats as read-only
+   (projectiles/pools hold references), so memoize one frozen object
+   per type+level instead of allocating per station per substep/frame. */
+const stationStatsCache = new Map();
 function stationStats(type, level) {
+  const key = type + ":" + level;
+  const cached = stationStatsCache.get(key);
+  if (cached) return cached;
   const b = STATIONS[type], k = level - 1;
-  return {
+  const stats = Object.freeze({
     ...b,
     level,
     damage: Math.round(b.damage * Math.pow(1.6, k)),
@@ -87,7 +98,9 @@ function stationStats(type, level) {
     poisonDps: b.poisonDps ? Math.round(b.poisonDps * Math.pow(1.6, k)) : 0,
     poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
     income: b.income ? Math.round(b.income * Math.pow(1.75, k)) : 0,
-  };
+  });
+  stationStatsCache.set(key, stats);
+  return stats;
 }
 
 /* Scrap paid out by farms when a wave is cleared. Farms earn nothing
@@ -297,7 +310,7 @@ function posAt(distance) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
+  module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, MAX_LEVEL,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
@@ -685,11 +698,13 @@ if (typeof document !== "undefined") {
     if (S.running && !S.queue.length && !S.enemies.length && !S.over) {
       S.running = false;
       const bonus = waveBonus(S.wave);
-      const farmPay = farmIncome(S.stations);
+      /* One income lookup per station, reused for the floater and total. */
+      let farmPay = 0;
+      for (const s of S.stations) {
+        const income = stationStats(s.type, s.level).income;
+        if (income) { farmPay += income; floater(s.x, s.y - 26, "+" + income, "#d9b45b"); }
+      }
       S.scrap += bonus + farmPay;
-      for (const s of S.stations)
-        if (stationStats(s.type, s.level).income)
-          floater(s.x, s.y - 26, "+" + stationStats(s.type, s.level).income, "#d9b45b");
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
       saveGame();
       setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
@@ -697,7 +712,7 @@ if (typeof document !== "undefined") {
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
                 : `Build, upgrade, then start wave ${S.wave + 1}.`));
     }
-    syncUI();
+    /* No syncUI here: frame() syncs once after all substeps. */
   }
 
   function drawStation(s, ghost) {
@@ -788,7 +803,7 @@ if (typeof document !== "undefined") {
     }
 
     /* Path */
-    const pts = WAYPOINTS.map(([c, r]) => [(c + 0.5) * TILE, (r + 0.5) * TILE]);
+    const pts = PATH_PTS;
     for (const [w, color] of [[46, "#7d5f3d"], [38, "#99744b"]]) {
       ctx.strokeStyle = color; ctx.lineWidth = w;
       ctx.lineJoin = ctx.lineCap = "round";
@@ -833,12 +848,13 @@ if (typeof document !== "undefined") {
     /* Hover preview / selected range */
     if (S.hover && !S.over && !stationAt(S.hover.col, S.hover.row)) {
       const { col, row } = S.hover;
-      const ok = canPlaceTile(col, row, occupied()) && S.scrap >= STATIONS[S.buildType].cost;
+      const canPlace = canPlaceTile(col, row, occupied());
+      const ok = canPlace && S.scrap >= STATIONS[S.buildType].cost;
       ctx.fillStyle = ok ? "rgb(255 255 255 / .14)" : "rgb(255 122 102 / .22)";
       ctx.fillRect(col * TILE + 2, row * TILE + 2, TILE - 4, TILE - 4);
       if (STATIONS[S.buildType].range)
         rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[S.buildType].range, ok);
-      if (canPlaceTile(col, row, occupied()))
+      if (canPlace)
         drawStation({ type: S.buildType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: 1, angle: -Math.PI / 2 }, true);
     }
     if (S.selected) {
@@ -1004,7 +1020,6 @@ if (typeof document !== "undefined") {
       if (S.autoTimer !== null && !S.running) {
         S.autoTimer -= dt;
         if (S.autoTimer <= 0) startWave();
-        else syncUI();
       }
       /* Substep so 4×/8× simulate the same physics as 1×, just faster. */
       let remaining = dt * S.speed;
@@ -1013,6 +1028,8 @@ if (typeof document !== "undefined") {
         update(step);
         remaining -= step;
       }
+      /* Once per frame, not per substep (input handlers sync directly). */
+      syncUI();
     } else S.time += dt;
     draw();
     requestAnimationFrame(frame);
