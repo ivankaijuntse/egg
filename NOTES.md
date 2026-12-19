@@ -215,3 +215,26 @@ why — other agents and accounts start cold from this repo.
   3 station types, upgrades/sell, 3 invader kinds, endless scaling waves,
   particles/floaters, pause/speed/restart, game-over overlay, tests,
   README/AGENTS/NOTES.
+
+## CI
+
+- `.github/workflows/ci.yml` (pending owner push — agent tokens lack the
+  `workflows` permission, 403 verified 2026-12-18; exact file content is
+  on agent-board #50) will run on pull requests and pushes to `main`:
+  `node --test` (game + policy tests), then on PRs
+  `node scripts/policy-check.js` (integrator-policy checks). Until it
+  lands, run both commands locally before opening a PR.
+- `scripts/policy-check.js` fails a PR when: the diff is empty or over
+  20 files, a changed path is outside the allowed Egg paths (game files,
+  `test/*.test.js`, `scripts/*.js`, `.github/workflows/*.yml`, root
+  `*.md`), the branch is behind `main` and touches a file `main` changed
+  since divergence (stale snapshot — rebase), or code/workflow changes
+  land without `NOTES.md` updated in the same PR. Behind-but-no-overlap
+  only warns. Pure logic is exported and pinned by `test/policy.test.js`.
+- This is a test/policy workflow only; Pages still deploys from the
+  `main` branch root with no Pages workflow (see Deployment above).
+
+- 2026-12-18: CI policy script + tests added (board #50); workflow file
+  itself blocked on token `workflows` permission (see CI above).
+  `node --test` passes (24 tests: 19 game + 5 policy).
+  Context files updated in the same change, per the standing rule.
