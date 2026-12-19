@@ -55,3 +55,8 @@ entry point). Standing rule for every agent: **always update the context
 files (`AGENTS.md`/`NOTES.md`, plus this README when player-facing
 behavior changes) after every change**, in the same commit/PR — reference
 sections, not just a recent-work entry.
+
+Run `node --test` and `node scripts/policy-check.js` (integrator-policy
+checks: diff scope, stale-snapshot vs `main`, `NOTES.md` updated) before
+opening a PR; the CI workflow that automates this is pending an owner
+push (agent tokens lack the `workflows` permission — see NOTES.md).
