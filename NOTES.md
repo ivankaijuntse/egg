@@ -22,11 +22,13 @@ why — other agents and accounts start cold from this repo.
     `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
     `sellValue`, `enemyStats`, `waveSpec`, `waveBonus`,
+    `isPrimaryPointer`, `investedFor`, `serializeSave`/`parseSave`,
     `posAt`/`PATH_LENGTH`.
   - Browser game (guarded by `typeof document !== "undefined"`): state
     `S`, input, `update(dt)`, canvas `draw()`, HUD sync via `syncUI()`.
 - `test/game.test.js` — `node --test`, covers placement, waves, upgrades,
-  path position.
+  path position, save round-trip/rejection (incl. adversarial saves),
+  and the primary-pointer guard.
 
 ## How the game works
 
@@ -76,7 +78,9 @@ why — other agents and accounts start cold from this repo.
   and a top-of-map HP bar mark the boss in play.
 - Controls: click card or 1–6 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
-  Space next wave, P pause, Esc/right-click deselect, F or the Speed
+  Space next wave, P pause, Esc/right-click deselect (only the primary
+  pointer button builds/selects — `isPrimaryPointer` guards
+  `pointerdown`, so right/middle-click never builds), F or the Speed
   button cycles 1×/2×/4×/8× (`SPEEDS`/`nextSpeed`), A or the Auto wave
   button toggles auto-start: the next wave begins `AUTO_WAVE_DELAY`
   (2s, real time at any speed) after a clear, with a countdown on the
@@ -87,8 +91,12 @@ why — other agents and accounts start cold from this repo.
   substeps `update` in ≤0.05s chunks so high speeds simulate the same
   physics as 1×.
 - Save game: `localStorage` `egg.save` (versioned, `SAVE_VERSION`,
-  `serializeSave`/`parseSave` pure helpers with validation — invalid or
-  dead saves are ignored). It is a between-waves checkpoint: scrap,
+  `serializeSave`/`parseSave` pure helpers with strict validation —
+  invalid or dead saves are ignored: station types must be own keys of
+  `STATIONS` (prototype keys like `"constructor"` are rejected), every
+  numeric field must be an in-range integer (rejected, never clamped),
+  and each station's `invested` is derived from type+level via
+  `investedFor`, ignoring the file's value). It is a between-waves checkpoint: scrap,
   Egg HP, score, stations (type/tile/level/invested), and `wave` = last
   completed wave. Saved on build/upgrade/sell, wave clear, tab hide
   while idle, and at each wave start (so closing mid-wave resumes at
@@ -122,6 +130,14 @@ why — other agents and accounts start cold from this repo.
   disabled flags only).
 
 ## Recent work
+
+- 2026-12-18: Input + save hardening (board #34, review findings #29
+  items 1/3, #30 item 1): `pointerdown` now ignores non-primary buttons
+  so right/middle-click no longer builds a station; `parseSave` rejects
+  prototype-key station types (`Object.hasOwn`), non-integer and
+  out-of-range fields instead of clamping them, and derives `invested`
+  from type+level. Adversarial save tests added; `node --test` passes
+  (13 tests). Context files updated in the same change.
 
 - 2026-12-17: Browser save game added — autosave checkpoint in
   localStorage between waves and at wave start, restored on load,

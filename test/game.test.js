@@ -137,3 +137,55 @@ test("flame cone covers its spread and range only", () => {
   assert.equal(g.inFlameCone(0, 0, 0, range + 1, 0, range, cone), false); // out of range
   assert.equal(g.inFlameCone(0, 0, Math.PI, -50, 0, range, cone), true); // aim wraps around
 });
+
+test("only the primary pointer button builds or selects", () => {
+  assert.equal(g.isPrimaryPointer(0), true);   // left / touch
+  assert.equal(g.isPrimaryPointer(1), false);  // middle
+  assert.equal(g.isPrimaryPointer(2), false);  // right (deselects instead)
+});
+
+test("parseSave rejects prototype keys, clamped and fractional fields", () => {
+  const bad = (patch) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [], ...patch }));
+  const station = (patch) => ({ type: "blaster", col: 0, row: 0, level: 1, invested: 50, ...patch });
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty"])
+    assert.equal(bad({ stations: [station({ type })] }), null, type);
+  /* Out-of-range values are rejected, not clamped into range. */
+  assert.equal(bad({ scrap: 1e12 }), null);
+  assert.equal(bad({ scrap: -1 }), null);
+  assert.equal(bad({ wave: 1e9 }), null);
+  assert.equal(bad({ lives: 21 }), null);
+  assert.equal(bad({ score: 1e13 }), null);
+  assert.equal(bad({ stations: [station({ level: 99 })] }), null);
+  assert.equal(bad({ stations: [station({ level: 0 })] }), null);
+  assert.equal(bad({ stations: [station({ col: 16 })] }), null);
+  assert.equal(bad({ stations: [station({ row: -1 })] }), null);
+  /* Non-integers and non-numbers are rejected, not floored/coerced. */
+  assert.equal(bad({ scrap: 10.5 }), null);
+  assert.equal(bad({ stations: [station({ col: 0.9 })] }), null);
+  assert.equal(bad({ stations: [station({ level: "2" })] }), null);
+  assert.equal(bad({ stations: "blaster" }), null);
+  assert.equal(bad({ stations: [null] }), null);
+  /* Boundary values still parse. */
+  assert.ok(bad({ scrap: 1e9, wave: 1e6, score: 1e12 }));
+  assert.ok(bad({ stations: [station({ col: 15, row: 0, level: 3 })] }));
+});
+
+test("parseSave derives invested from type and level, ignoring the file", () => {
+  const parse = (s) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [s] }));
+  /* Inflated invested can't mint sell value; missing/garbage is fine too. */
+  assert.equal(parse({ type: "blaster", col: 0, row: 0, level: 1, invested: 1e12 })
+    .stations[0].invested, 50);
+  assert.equal(parse({ type: "blaster", col: 0, row: 0, level: 1 })
+    .stations[0].invested, 50);
+  assert.equal(parse({ type: "blaster", col: 0, row: 0, level: 3, invested: "x" })
+    .stations[0].invested, g.investedFor("blaster", 3));
+  assert.equal(g.investedFor("blaster", 1), 50);
+  assert.equal(g.investedFor("blaster", 2), 95); // 50 + 45 upgrade
+  assert.equal(g.investedFor("cannon", 3),
+    110 + g.upgradeCost("cannon", 1) + g.upgradeCost("cannon", 2));
+  for (const type of Object.keys(g.STATIONS))
+    for (let level = 1; level <= 3; level++)
+      assert.ok(Number.isFinite(g.investedFor(type, level)), `${type} ${level}`);
+});

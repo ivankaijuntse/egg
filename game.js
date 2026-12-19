@@ -164,6 +164,18 @@ function nextSpeed(speed) {
 /* Seconds between a cleared wave and the auto-started next wave. */
 const AUTO_WAVE_DELAY = 2;
 
+/* Only the primary (left/touch) button builds or selects; right-click
+   deselects via contextmenu and middle-click does nothing. */
+function isPrimaryPointer(button) { return button === 0; }
+
+/* Total scrap put into a station of this type at this level: build cost
+   plus each upgrade paid to reach it. Derived, never trusted from a save. */
+function investedFor(type, level) {
+  let total = STATIONS[type].cost;
+  for (let l = 1; l < level; l++) total += upgradeCost(type, l);
+  return total;
+}
+
 /* Saved game (localStorage "egg.save"): a between-waves checkpoint.
    `wave` is the last completed wave, so resuming starts at wave + 1
    with the saved stations, scrap, Egg HP and score. A checkpoint is
@@ -182,22 +194,29 @@ function serializeSave(state) {
 function parseSave(json) {
   let d;
   try { d = JSON.parse(json); } catch { return null; }
-  if (!d || d.v !== SAVE_VERSION) return null;
-  const num = (x, min, max) => Number.isFinite(x) ? Math.max(min, Math.min(max, Math.floor(x))) : null;
-  const scrap = num(d.scrap, 0, 1e9), lives = num(d.lives, 0, 20);
-  const wave = num(d.wave, 0, 1e6), score = num(d.score, 0, 1e12);
-  if (scrap === null || !lives || wave === null || score === null) return null;
+  if (!d || typeof d !== "object" || d.v !== SAVE_VERSION) return null;
+  /* Reject, never clamp: a non-integer or out-of-range field means the
+     save is corrupt/tampered, and silently "fixing" it can mint scrap
+     (e.g. an inflated invested) or restore a state the game never made. */
+  const int = (x, min, max) =>
+    Number.isInteger(x) && x >= min && x <= max ? x : null;
+  const scrap = int(d.scrap, 0, 1e9), lives = int(d.lives, 1, 20);
+  const wave = int(d.wave, 0, 1e6), score = int(d.score, 0, 1e12);
+  if (scrap === null || lives === null || wave === null || score === null) return null;
   if (!Array.isArray(d.stations) || d.stations.length > COLS * ROWS) return null;
   const occupied = new Set(), stations = [];
   for (const s of d.stations) {
-    if (!s || !STATIONS[s.type]) return null;
-    const col = num(s.col, -1, COLS), row = num(s.row, -1, ROWS);
-    const level = num(s.level, 0, MAX_LEVEL), invested = num(s.invested, 0, 1e9);
-    if (col === null || row === null || !level || invested === null) return null;
+    /* hasOwn, not truthiness: "constructor"/"__proto__"/"toString" resolve
+       through the prototype chain and must not pass as station types. */
+    if (!s || typeof s !== "object" || !Object.hasOwn(STATIONS, s.type)) return null;
+    const col = int(s.col, 0, COLS - 1), row = int(s.row, 0, ROWS - 1);
+    const level = int(s.level, 1, MAX_LEVEL);
+    if (col === null || row === null || level === null) return null;
     if (!canPlaceTile(col, row, occupied)) return null;
     occupied.add(tileKey(col, row));
+    /* invested is derived from type+level, ignoring the file's value. */
     stations.push({ type: s.type, col, row, level,
-      invested: Math.max(invested, STATIONS[s.type].cost) });
+      invested: investedFor(s.type, level) });
   }
   return { scrap, lives, wave, score, stations };
 }
@@ -223,7 +242,8 @@ function posAt(distance) {
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, STATIONS, ENEMIES, MAX_LEVEL,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, enemyStats, bossKindForWave, waveSpec, waveBonus,
-    SPEEDS, nextSpeed, AUTO_WAVE_DELAY, SAVE_VERSION, serializeSave, parseSave,
+    SPEEDS, nextSpeed, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
+    SAVE_VERSION, serializeSave, parseSave,
     posAt, PATH_LENGTH };
 }
 
@@ -392,6 +412,7 @@ if (typeof document !== "undefined") {
   canvas.addEventListener("pointermove", e => { S.hover = tileFromEvent(e); });
   canvas.addEventListener("pointerleave", () => { S.hover = null; });
   canvas.addEventListener("pointerdown", e => {
+    if (!isPrimaryPointer(e.button)) return; /* right/middle click never builds */
     if (S.over) return;
     const { col, row } = tileFromEvent(e);
     const existing = stationAt(col, row);
