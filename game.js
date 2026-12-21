@@ -272,10 +272,26 @@ function waveSpec(wave) {
 
 function waveBonus(wave) { return 20 + wave * 3; }
 
-const SPEEDS = [1, 2, 4, 8];
+const SPEEDS = [1, 2, 4, 8, 16];
 function nextSpeed(speed) {
   const i = SPEEDS.indexOf(speed);
   return SPEEDS[(i + 1) % SPEEDS.length];
+}
+/* Real seconds simulated per frame at most (hitch protection), and the
+   largest single simulation step. High speeds subdivide the frame's
+   dt*speed into steps no larger than MAX_SUBSTEP -- the same step size
+   1x already uses on a slow frame -- so collisions, timers and DPS see
+   the same physics as 1x, just more of it. The step size is capped,
+   never the total: the steps always sum to dt*speed. Frame budget: at
+   16x that is ~6 steps per 60fps frame and at most 16 after a hitch
+   (MAX_FRAME_DT * 16 / MAX_SUBSTEP), each step the ordinary update. */
+const MAX_FRAME_DT = 0.05;
+const MAX_SUBSTEP = 0.05;
+function simulationSteps(dt, speed) {
+  const total = Math.min(MAX_FRAME_DT, Math.max(0, dt)) * speed;
+  if (!(total > 0)) return [];
+  const count = Math.max(1, Math.ceil(total / MAX_SUBSTEP - 1e-9));
+  return Array.from({ length: count }, () => total / count);
 }
 /* Seconds between a cleared wave and the auto-started next wave. */
 const AUTO_WAVE_DELAY = 2;
@@ -375,7 +391,7 @@ if (typeof module !== "undefined") {
     hasUpgrade, killReward, waveClearRepair,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
-    SPEEDS, nextSpeed, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
+    SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
     posAt, PATH_LENGTH };
 }
@@ -1104,7 +1120,7 @@ if (typeof document !== "undefined") {
 
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.min(MAX_FRAME_DT, (now - last) / 1000);
     last = now;
     if (!S.paused && !S.over) {
       /* Auto-wave countdown runs in real time, whatever the game speed. */
@@ -1112,12 +1128,11 @@ if (typeof document !== "undefined") {
         S.autoTimer -= dt;
         if (S.autoTimer <= 0) startWave();
       }
-      /* Substep so 4×/8× simulate the same physics as 1×, just faster. */
-      let remaining = dt * S.speed;
-      while (remaining > 0 && !S.over) {
-        const step = Math.min(0.05, remaining);
+      /* Substep so high speeds simulate the same physics as 1×, just
+         faster: steps of at most MAX_SUBSTEP summing to dt*speed. */
+      for (const step of simulationSteps(dt, S.speed)) {
+        if (S.over) break;
         update(step);
-        remaining -= step;
       }
       /* Once per frame, not per substep (input handlers sync directly). */
       syncUI();

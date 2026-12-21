@@ -92,7 +92,7 @@ why — other agents and accounts start cold from this repo.
   Space next wave, P pause, Esc/right-click deselect (only the primary
   pointer button builds/selects — `isPrimaryPointer` guards
   `pointerdown`, so right/middle-click never builds), F or the Speed
-  button cycles 1×/2×/4×/8× (`SPEEDS`/`nextSpeed`), A or the Auto wave
+  button cycles 1×/2×/4×/8×/16× (`SPEEDS`/`nextSpeed`), A or the Auto wave
   button toggles auto-start: the next wave begins `AUTO_WAVE_DELAY`
   (2s, real time at any speed) after a clear, with a countdown on the
   start button; clicking start begins immediately, toggling auto off
@@ -282,3 +282,17 @@ why — other agents and accounts start cold from this repo.
   `node --test` 25/25. This entry supersedes the scaling numbers in
   "How the game works" above (appended at end-of-file per board
   shared-file lane; integrator may fold it into the reference section).
+
+- 2026-12-20: 16× game speed added (board #167). `SPEEDS` is now
+  1×/2×/4×/8×/16× (F / Speed button cycle, persisted preference picks
+  16 up automatically); the Controls reference above and README/index
+  help list 1×/2×/4×/8×/16× (reference fixed on rebase, board #173). The frame loop's
+  inline substepping is now the pure `simulationSteps(dt, speed)`
+  helper: it subdivides `dt*speed` into equal steps of at most
+  `MAX_SUBSTEP` (0.05s, the step 1× already uses on a slow frame), so
+  collisions/timers/DPS see 1× physics with no tunneling or
+  frame-rate dependence; the step size is capped, never the total
+  simulated time (steps sum to `dt*speed`, with the pre-existing
+  `MAX_FRAME_DT` 0.05s hitch cap on real dt). Perf: ~6 substeps per
+  60fps frame at 16×, at most 16 after a hitch. Tests pin the speed
+  cycle and the substep totals/caps/bounds for every speed.
