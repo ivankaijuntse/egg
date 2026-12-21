@@ -500,3 +500,50 @@ why — other agents and accounts start cold from this repo.
   with no leaks; pause/resume and speed cycling verified at 64× in
   the same harness. Tests pin the full speed cycle, persisted-speed
   acceptance, and 64× substep counts/totals/caps; `node --test` 31/31.
+
+- 2026-12-20: Fart Gun station added (board #189, owner dispatch:
+  "New stations like laser gun..., far range missile, fart gun";
+  appended at end-of-file only per the shared-file lane, superseding
+  the six-station roster/hotkey lines above). Seventh station,
+  appended after Scrap Farm so hotkeys 1-6 keep their stations (fart
+  gun is 7; if the laser/missile siblings merge first it simply takes
+  the next key). Fart Gun 95 scrap, range 135, blasts a puff every
+  ~2.2s (0.45/s) at the first invader in range; it bursts into a
+  lingering green gas cloud (radius 78, 3.5s) that chokes invaders
+  standing in it for 6 dmg/s and slows them to 40% speed, refreshed
+  while inside (0.6s tail after leaving). Balance: wider than a
+  Poison puddle (78px vs 50px) and a stronger slow than Frost (40%
+  vs 52% speed), paid for with lower damage than Poison (6/s vs
+  9/s) that stops the moment an invader leaves the cloud -- no
+  lingering DoT, unlike poison, and no cone, unlike the
+  Flamethrower. Clouds never stack damage: an invader in several
+  clouds takes the strongest cloud's gas once per tick
+  (`gasCloudEffect`), and each gun keeps at most 2 active clouds
+  (oldest dissipates, `addGasCloud`), bounding cloud count and
+  per-substep checks at 16x/64x. Slow interaction rides the generic
+  `slowFactor`/`slowSeconds` + `applyEffect` rules: gas beats a
+  weaker Frost slow, never overwrites/extends a stronger Deep Freeze
+  slow, and boss slow resistance applies to gas exactly as to Frost.
+  Levels to 10 like every station (gas x1.6/step, cloud/slow/range/
+  rate on the usual curves; L3 gas 15/s, cloud 101px/5.25s, slow
+  37%; L10 gas 412/s, cloud 156px/8.68s, slow 28%, range 207).
+  Globals apply generically: Heavy Caliber +40% gas, Rapid Cycling
+  faster blasts, Long Barrels +25% range, Deep Freeze stronger/
+  longer slow; Corrosive Pools, Cluster Shells and Napalm Mix do
+  not apply (gas is not poison/splash/burn). Save/load: the new type
+  is accepted because station types are own keys of `STATIONS`
+  (flagged tier B for that validation surface), pre-fart saves load
+  unchanged, invested derived as usual. Sidebar card, pop-out and
+  next-level preview describe the cloud; comic green puff rendering
+  with a visible burst + 💨 floater, gas tint on invaders inside.
+  Verified: `node --test` 41/41 (new tests pin L1/L10 stats, cloud
+  geometry/strongest-only/no-stacking, gas-vs-Frost/Deep-Freeze/boss
+  slow rules, per-station cloud cap, global-upgrade applicability,
+  and fart placed+carried save round-trip + old-save loading). A
+  DOM-stub harness driving the real game loop placed a Fart Gun from
+  its sidebar card, cleared wave 1 with a Blaster and no leaks,
+  showed the pop-out stats, then solo at 64x cleared waves 1-2 and
+  leaked 3 HP on wave 3 (in line with other single stations falling
+  around waves 3-5); 5,400 frames at 64x ran in ~0.5s headless
+  (canvas paint excluded). No real-browser check this run -- an
+  eyeball of the cloud rendering after merge is still worthwhile.

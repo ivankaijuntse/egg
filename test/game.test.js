@@ -67,8 +67,8 @@ test("levels 4-10 keep growing without a trap step (board #181)", () => {
     let prev = g.stationStats(type, 1);
     for (let level = 2; level <= g.MAX_LEVEL; level++) {
       const st = g.stationStats(type, level);
-      const power = st.income || st.poisonDps || st.damage;
-      const prevPower = prev.income || prev.poisonDps || prev.damage;
+      const power = st.income || st.poisonDps || st.gasDps || st.damage;
+      const prevPower = prev.income || prev.poisonDps || prev.gasDps || prev.damage;
       assert.ok(power > prevPower, `${type} level ${level} power grows`);
       assert.ok(g.upgradeCost(type, level - 1) > 0, `${type} level ${level} buyable`);
       if (level > 2)
@@ -731,4 +731,89 @@ test("old saves load on Meadow intact; landscape+carried round-trip (#183)", () 
   assert.equal(bad({ carried: [{ type: "blaster", level: 1, invested: 1e12 }] })
     .carried[0].invested, 50);
   assert.ok(bad({ landscape: "highlands", carried: [] }));
+});
+
+test("fart gun: wide slow gas cloud, low damage, scales to 10 (board #189)", () => {
+  const l1 = g.stationStats("fart", 1), l10 = g.stationStats("fart", 10);
+  assert.equal(g.STATIONS.fart.cost, 95);
+  assert.deepEqual([l1.range, l1.rate, l1.cloudRadius, l1.cloudSeconds, l1.gasDps],
+    [135, 0.45, 78, 3.5, 6]);
+  /* Distinct from Poison (narrower puddle, higher lingering dps) and
+     Frost (weaker slow): the cloud is the widest area effect and the
+     strongest slow, paid for with the lowest damage. */
+  assert.ok(l1.cloudRadius > g.stationStats("poison", 1).poolRadius);
+  assert.ok(l1.gasDps < g.stationStats("poison", 1).poisonDps);
+  assert.ok(l1.slowFactor < g.stationStats("frost", 1).slowFactor);
+  assert.equal(l1.damage, 0);
+  assert.ok(l10.gasDps > l1.gasDps && l10.cloudRadius > l1.cloudRadius);
+  assert.ok(l10.cloudSeconds > l1.cloudSeconds && l10.slowFactor < l1.slowFactor);
+  assert.ok(l10.range > l1.range && l10.rate > l1.rate);
+  assert.equal(g.upgradeCost("fart", 10), null);
+  assert.match(g.nextLevelSummary("fart", 1), /gas \d+\/s · cloud \d+px/);
+  assert.equal(g.nextLevelSummary("fart", 10), null);
+  /* Generic globals apply; poison/splash/burn globals do not. */
+  assert.ok(g.stationStats("fart", 1, ["heavyCaliber"]).gasDps > l1.gasDps);
+  assert.ok(g.stationStats("fart", 1, ["rapidCycling"]).rate > l1.rate);
+  assert.ok(g.stationStats("fart", 1, ["longBarrels"]).range > l1.range);
+  assert.ok(g.stationStats("fart", 1, ["deepFreeze"]).slowFactor < l1.slowFactor);
+  assert.equal(g.stationStats("fart", 1, ["corrosivePools"]).gasDps, l1.gasDps);
+  assert.equal(g.stationStats("fart", 1, ["corrosivePools"]).cloudRadius, l1.cloudRadius);
+  assert.equal(g.stationStats("fart", 1, ["clusterShells"]).cloudRadius, l1.cloudRadius);
+  assert.equal(g.stationStats("fart", 1, ["napalm"]).gasDps, l1.gasDps);
+});
+
+test("gas clouds: strongest only, no stacking, slow rules vs frost (board #189)", () => {
+  const weak = { x: 100, y: 100, radius: 78, stats: g.stationStats("fart", 1) };
+  const strong = { x: 110, y: 100, radius: 90, stats: g.stationStats("fart", 5) };
+  const enemy = { x: 100, y: 100, radius: 16, hp: 100, slowFactor: 1, slowTimer: 0 };
+  /* Inside both clouds: one effect, the strongest -- damage never stacks. */
+  assert.equal(g.gasCloudEffect(enemy, [weak, strong]), strong.stats);
+  assert.equal(g.gasCloudEffect(enemy, [strong, weak]), strong.stats);
+  /* Edge counts (cloud radius + enemy radius); outside and dead do not. */
+  assert.equal(g.gasCloudEffect({ ...enemy, x: 100 + 78 + 16 }, [weak]), weak.stats);
+  assert.equal(g.gasCloudEffect({ ...enemy, x: 100 + 78 + 17 }, [weak]), null);
+  assert.equal(g.gasCloudEffect({ ...enemy, hp: 0 }, [weak]), null);
+  assert.equal(g.gasCloudEffect(enemy, []), null);
+  /* Gas slow (to 40%) beats a weaker Frost slow applied after it... */
+  const gassed = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0 };
+  g.applyEffect(gassed, weak.stats);
+  assert.equal(gassed.slowFactor, 0.4);
+  g.applyEffect(gassed, g.stationStats("frost", 1));
+  assert.equal(gassed.slowFactor, 0.4, "weaker frost does not overwrite gas");
+  /* ...and gas never overwrites or extends a stronger Deep Freeze slow. */
+  const frozen = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0 };
+  g.applyEffect(frozen, g.stationStats("frost", 1, ["deepFreeze"]));
+  const frozenFactor = frozen.slowFactor, frozenTimer = frozen.slowTimer;
+  assert.ok(frozenFactor < 0.4);
+  g.applyEffect(frozen, weak.stats);
+  assert.equal(frozen.slowFactor, frozenFactor);
+  assert.equal(frozen.slowTimer, frozenTimer, "weaker gas does not extend frost");
+  /* Bosses resist gas slow exactly as they resist frost. */
+  const boss = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0.55 };
+  g.applyEffect(boss, weak.stats);
+  assert.ok(Math.abs(boss.slowFactor - (1 - 0.6 * 0.45)) < 1e-9);
+});
+
+test("gas clouds capped per station; fart saves round-trip (board #189)", () => {
+  const a = {}, b = {};
+  let clouds = [];
+  for (let i = 0; i < 4; i++)
+    clouds = g.addGasCloud(clouds, { x: i, y: 0, radius: 78, owner: a });
+  assert.equal(clouds.length, 2, "oldest clouds dissipate past the cap");
+  assert.deepEqual(clouds.map(c => c.x), [2, 3]);
+  clouds = g.addGasCloud(clouds, { x: 9, y: 0, radius: 78, owner: b });
+  assert.equal(clouds.length, 3, "another station's cloud is untouched");
+  /* New station type is accepted by save validation (own key of
+     STATIONS); invested is derived; old saves still load. */
+  const state = { scrap: 40, lives: 20, wave: 6, score: 100, upgrades: [],
+    landscape: "meadow",
+    stations: [{ type: "fart", col: 0, row: 0, level: 4,
+                 invested: g.investedFor("fart", 4) }],
+    carried: [{ type: "fart", level: 10, invested: g.investedFor("fart", 10) }] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.deepEqual(parsed.stations, state.stations);
+  assert.deepEqual(parsed.carried, state.carried);
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 18, wave: 9, score: 5,
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 185 }] });
+  assert.equal(g.parseSave(old).stations[0].type, "blaster");
 });
