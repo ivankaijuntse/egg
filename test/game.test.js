@@ -513,10 +513,13 @@ test("invaders harder again: HP/speed/boss scaling up, early game gentle (board 
     .reduce((sum, k) => sum + g.enemyStats(k, w).hp, 0);
   assert.equal(waveHp(1), 612);
   assert.equal(waveHp(5), 4257);
-  assert.equal(waveHp(10), 11006);
-  assert.equal(waveHp(20), 69176);
-  assert.equal(waveHp(30), 226488);
-  assert.equal(waveHp(50), 673754);
+  /* Totals from wave 6 include bulwarks (board #184, ~1/16 of
+     regulars replacing runners): w10 11006->11718, w20 69176->74830,
+     w30 226488->243471, w50 673754->725448 (+6-8%). */
+  assert.equal(waveHp(10), 11718);
+  assert.equal(waveHp(20), 74830);
+  assert.equal(waveHp(30), 243471);
+  assert.equal(waveHp(50), 725448);
   assert.equal(g.waveSpec(20).kinds.length, 62); // 51 + 10 + boss
   assert.equal(g.waveSpec(50).kinds.length, 81); // 70 cap + 10 + big boss
   assert.ok(Math.abs(g.waveSpec(10).interval - 0.45 * 26 / 36) < 1e-9);
@@ -1219,4 +1222,53 @@ test("missile saves round-trip placed + carried; old saves load (board #188)", (
   assert.equal(bad("constructor"), null);
   assert.equal(bad("missile "), null);
   assert.equal(bad("missiles"), null);
+});
+
+test("bulwark: armored invader from wave 6, armor shaves direct hits only (board #184)", () => {
+  /* Introduction and mix share: none before wave 6, then every 16th
+     regular (offset 5, never a brute slot), counts unchanged. */
+  for (const w of [1, 2, 3, 4, 5])
+    assert.ok(!g.waveSpec(w).kinds.includes("bulwark"), `wave ${w}`);
+  const count = (w, k) => g.waveSpec(w).kinds.filter(x => x === k).length;
+  assert.equal(count(6, "bulwark"), 2);
+  assert.equal(count(10, "bulwark"), 2);
+  assert.equal(count(20, "bulwark"), 4);
+  assert.equal(count(50, "bulwark"), 5);
+  assert.equal(g.waveSpec(6).kinds.length, 28);
+  assert.equal(g.waveSpec(20).kinds.length, 62); // boss count unchanged
+  assert.equal(count(20, "boss"), 1);
+  /* Stats at introduction: tougher than a grunt, softer than a brute,
+     leak 2, armor 7 at wave 6 scaling with sqrt of the HP scale. */
+  const b6 = g.enemyStats("bulwark", 6);
+  assert.equal(b6.hp, 273);
+  assert.ok(b6.hp > g.enemyStats("grunt", 6).hp);
+  assert.ok(b6.hp < g.enemyStats("brute", 6).hp);
+  assert.equal(b6.leak, 2);
+  assert.equal(b6.armor, 7);
+  assert.equal(g.enemyStats("bulwark", 20).armor, 18);
+  assert.equal(g.enemyStats("bulwark", 50).armor, 48);
+  assert.ok(!g.enemyStats("grunt", 20).armor);
+  /* Armor vs direct hits: chip damage is blunted to a minimum of 1,
+     heavy hits punch through; non-direct damage bypasses entirely
+     (burn/poison/gas ticks, laser beam, discharge arc). */
+  assert.equal(g.armoredDamage(9, b6, true), 2);   // level-1 Blaster
+  assert.equal(g.armoredDamage(3, b6, true), 1);   // Frost / flame tick
+  assert.equal(g.armoredDamage(36, b6, true), 29); // level-1 Cannon
+  assert.equal(g.armoredDamage(80, b6, true), 73); // level-1 Missile center
+  assert.equal(g.armoredDamage(9, b6, false), 9);  // DoT / beam bypass
+  assert.equal(g.armoredDamage(0.5, b6, true), 0.5); // never amplified
+  assert.equal(g.armoredDamage(9, g.enemyStats("grunt", 6), true), 9);
+  /* Crits apply before armor, so they help punch through. */
+  const crit = g.modifiedDamage(9, { ...b6, maxHp: b6.hp, slowTimer: 0,
+    burnTimer: 0, poisonTimer: 0 }, ["luckyShells"], { direct: true, roll: 0 });
+  assert.equal(g.armoredDamage(crit, b6, true), 20);
+  /* Slow applies in full (no slow resistance), and effects keep the
+     stronger-wins rule -- armor does not touch applyEffect. */
+  const e = { ...b6, slowFactor: 1, slowTimer: 0, burnDps: 0, burnTimer: 0,
+              poisonDps: 0, poisonTimer: 0 };
+  g.applyEffect(e, { slowFactor: 0.52, slowSeconds: 1.5 });
+  assert.equal(e.slowFactor, 0.52);
+  g.applyEffect(e, { burnDps: 6, burnSeconds: 2 });
+  g.applyEffect(e, { burnDps: 3, burnSeconds: 5 });
+  assert.equal(e.burnDps, 6);
 });
