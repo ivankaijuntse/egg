@@ -23,7 +23,9 @@ why — other agents and accounts start cold from this repo.
     `PATH_LENGTH` are the default Meadow aliases), `STATIONS`, `ENEMIES`,
     `canPlaceTile(col,row,occupied,landscapeId)`, `switchLandscape`/`carriedGroups`/`takeCarried`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
-    `sellValue`, `pickTarget`, `tickTimer`, `applyEffect`,
+    `sellValue`, `pickTarget`, `laserTarget`, `laserBeamDps`,
+    `laserBeamDamage`, `tickTimer`, `applyEffect`, `gasCloudEffect`,
+    `addGasCloud`,
     `enemyStats`, `waveSpec`, `waveBonus`,
     `isPrimaryPointer`, `investedFor`, `serializeSave`/`parseSave`,
     `posAt`/`PATH_LENGTH`.
@@ -61,7 +63,11 @@ why — other agents and accounts start cold from this repo.
 - Stations can't go on the current landscape's path tiles (which
   include its Egg tile) or occupied tiles. Targeting is "first" (greatest distance traveled) within
   `range + enemy radius`, skipping enemies already killed earlier in the
-  same substep (`pickTarget`). Station cooldowns and the spawn timer
+  same substep (`pickTarget`). The Laser Gun is the exception: a sticky
+  lock (`laserTarget`) stays on its invader while it lives in range —
+  even if a slowed lock is overtaken — and retargets to "first" only
+  when the lock dies or leaves range, resetting its damage ramp.
+  Station cooldowns and the spawn timer
   carry their overshoot into the next period (`tickTimer`), so fire and
   spawn rates don't depend on frame rate or game speed; idle stations
   bank no shots. Projectiles home to their target; Cannon shells
@@ -79,7 +85,20 @@ why — other agents and accounts start cold from this repo.
   4s — invaders in it are poisoned for 9 dmg/s over 3s, refreshed while
   they stand in it and ticking on after they leave), Scrap Farm 100 (no
   attack, range 0; pays 20 scrap on each wave clear, summed by
-  `farmIncome` — nothing between waves, so it can't be idly farmed).
+  `farmIncome` — nothing between waves, so it can't be idly farmed),
+  Fart Gun 95 (range 135, 0.45 blasts/s; bursts into a lingering gas
+  cloud of radius 78 for 3.5s — invaders inside take 6 dmg/s and slow
+  to 40% speed, refreshed while inside with a 0.6s tail after leaving;
+  damage stops on leaving, unlike poison; clouds never stack damage,
+  `gasCloudEffect`, max 2 active per gun, `addGasCloud`; hotkey 7),
+  Laser Gun 120 (continuous beam, no projectile, range 155; locks onto
+  one invader and ramps 18 → 54 dmg/s linearly over 3s of unbroken
+  lock, flat after, reset on retarget — anti-tank/boss, weak vs swarms
+  where every kill restarts the ramp; beam damage is the exact ramp
+  integral per substep, `laserBeamDamage`, so DPS is identical at any
+  frame rate/speed; Heavy Caliber scales beam damage, Rapid Cycling
+  shortens the ramp, Long Barrels extends range; hotkey 8, appended
+  after the Fart Gun so hotkeys 1–7 are unchanged).
   Burn and poison are per-enemy damage-over-time timers applied through
   `damage()`/`applyEffect`; a weaker slow/burn/poison application never
   overwrites, shortens, or extends a stronger active effect, and an
@@ -87,8 +106,11 @@ why — other agents and accounts start cold from this repo.
   level 3: damage ×1.6/level, range +9%/level, rate +12%/level,
   splash/slow/burn/poison/pool also grow, farm income ×1.75/level
   (20/35/61); upgrade cost is `round(base × 0.9 × level / 5) × 5`.
-- Waves are endless and deterministic (`waveSpec`): count `6 + 2×wave`
-  (cap 60), spawn interval `max(0.32, 0.95 − 0.045×wave)`s. Runners every
+- Waves are endless and deterministic (`waveSpec`): regular count is
+  `min(70, 6 + 2×wave + floor(max(0, wave−10)/2)) + 10` (flat +10 per
+  wave, board #180; effective cap 80), spawn interval
+  `max(0.26, 0.95 − 0.05×wave) × base/(base+10)`s so the extra invaders
+  arrive in about the same total spawn span. Runners every
   3rd invader from wave 2, brutes every 8th from wave 3. Regular enemy HP
   scales `1 + 0.3×(wave−1)` plus a quadratic term after wave 8; speed
   +2%/wave capped at +50%. Leak damage: grunt/runner 1, brute 3.
@@ -107,7 +129,7 @@ why — other agents and accounts start cold from this repo.
   `1 − (1 − slowFactor) × (1 − slowResist)`. The start-wave button and
   status line warn on boss waves; a crowned sprite with a pulsing aura
   and a top-of-map HP bar mark the boss in play.
-- Controls: click card or 1–6 to choose, click tile to build (stays
+- Controls: click card or 1–8 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
   Space next wave, P pause, Esc/right-click deselect (only the primary
   pointer button builds/selects — `isPrimaryPointer` guards
@@ -630,3 +652,55 @@ why — other agents and accounts start cold from this repo.
   format untouched. Verified: `node --test` 45/45, including a new
   test pinning counts at waves 1/5/10/20/50/200, single-boss
   invariant, scaled intervals, and brute mix at wave 10.
+- 2026-12-20: Laser Gun station added (board #187). Seventh station,
+  appended after Scrap Farm so hotkeys 1-6 keep their stations (laser
+  is 7): 120 scrap, range 155, continuous beam with a sticky lock
+  (`laserTarget`) ramping 18 -> 54 dmg/s over 3s on one invader
+  (`laserBeamDps`), reset whenever it retargets. Balance: vs Blaster
+  (25.2 sustained DPS for 50) and Cannon (19.8 splash DPS for 110,
+  range 172) the laser only wins on a long lock -- first second
+  averages 24 dmg/s, a full 3s lock deals 108 and then 54/s, so it is
+  the anti-brute/boss pick and deliberately weak against swarms, where
+  kills restart the ramp; no projectile travel or overkill is its
+  other edge, and Frost synergy (slow extends the lock; the sticky
+  lock is never stolen by an overtaker) is intended. Damage per
+  substep is the exact ramp integral (`laserBeamDamage`), so DPS is
+  frame-rate/speed independent and cheap at 16x/64x (one target check
+  plus arithmetic per substep; impact sparks spawn at a game-time
+  rate). Level scaling reuses the shared curve (beam x1.6/step, range
+  taper; L10 beam 1237 -> 3711 dmg/s); globals key off fields as
+  before -- Heavy Caliber +40% beam, Long Barrels +25% range, Rapid
+  Cycling shortens the ramp 35% (no fire rate to raise), the
+  station-specific globals do not apply. Save format unchanged: the
+  type is accepted because station types are own keys of `STATIONS`
+  (flagged tier B for that validation surface), pre-laser saves load
+  unchanged, lock/ramp are runtime-only and never saved, and
+  prototype-key rejection is untouched. Sidebar card, crystal sprite,
+  glow+core beam with impact flare thickening as the ramp builds, and
+  pop-out/next-level beam text included. Tests pin the ramp/integral
+  (incl. substep-split equality), sticky-lock retargeting, level/global
+  scaling, and laser save round-trip + old-save loading;
+  `node --test` 36/36. Verified with a DOM-stub harness driving the
+  real game loop (buy/place/fire/kills, beam draw calls, save restore,
+  16x/64x) -- no real-browser eyeball this run, so beam visuals still
+  want one after merge.
+  Rebased onto landscapes main (board #205, review #202): conflicts
+  in index.html (hotkeys 1-7 plus the landscapes help line) and
+  test/game.test.js (both test blocks kept; the pre-laser assertion
+  that a carried laser is rejected now pins carried-laser acceptance
+  with derived invested). New test: a placed laser carries across a
+  landscape switch at its level, re-places free via takeCarried,
+  survives switching again, and a Canyon save with placed + carried
+  lasers round-trips. `node --test` 41/41 on the rebased head.
+- 2026-12-20: Laser Gun rebased onto fart-gun + 20-upgrades main
+  (board #208, review #207; base ed1033a). Fart Gun merged first and
+  keeps hotkey 7; Laser Gun is appended after it as hotkey 8, keys
+  1-6 unchanged (station order is the hotkey order). Conflicts in
+  game.js/index.html/NOTES.md/test/game.test.js resolved keeping
+  both stations (station table, next-level/pop-out text, exports,
+  sprites, help lines, both test blocks); reference sections above
+  now describe landscapes, Fart Gun and Laser Gun together. New
+  test pins station/hotkey order and laser+fart together: both
+  carry across landscape switches at level, re-place free, and a
+  save with both placed + carried round-trips. `node --test` 48/48
+  on the rebased head.

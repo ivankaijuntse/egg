@@ -13,7 +13,7 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 ## How to play
 
-- Pick a station card (or press `1`–`6`), then click any tile off the path
+- Pick a station card (or press `1`–`8`), then click any tile off the path
   to build it. Hovering previews its range.
 - Three **landscapes** — Meadow (the original winding path), Canyon
   (long switchbacks, Egg mid-right), and Highlands (short teeth path,
@@ -32,6 +32,10 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   in them are poisoned and keep taking damage after they leave.
   **Scrap Farm** (100) — doesn't attack; pays +20 scrap after each
   cleared wave (more when upgraded).
+  **Laser Gun** (120, key 8) — continuous beam that locks onto one invader
+  and ramps from 18 to 54 damage/s over 3 seconds on the same target
+  (retargeting restarts the ramp, so it's an anti-brute/boss station,
+  weak against swarms; Frost holds its target in range longer).
 - Click a built station and its upgrade menu pops out beside it on the
   map: upgrade it (up to level 3) or sell it for 70% of what you put
   in. Close the pop-out with its × button, `Esc`, or by clicking
