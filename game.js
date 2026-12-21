@@ -182,21 +182,24 @@ function enemyStats(kind, wave) {
      regular boss grows faster per wave than the big boss, so its HP is
      capped at half the next big boss's HP: the big boss must always be
      the bigger threat (uncapped, the boss overtook it from ~wave 35). */
-  const hpScale = kind === "boss" ? Math.pow(1.55, Math.max(0, wave / 5 - 1))
-    : kind === "bigboss" ? Math.pow(1.9, Math.max(0, wave / 25 - 1))
-    : 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03;
+  /* Regular HP is unchanged through wave 5, then an extra quadratic
+     term steepens the curve from early-mid game onward. */
+  const hpScale = kind === "boss" ? Math.pow(1.7, Math.max(0, wave / 5 - 1))
+    : kind === "bigboss" ? Math.pow(2.2, Math.max(0, wave / 25 - 1))
+    : 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03
+      + Math.pow(Math.max(0, wave - 5), 2) * 0.018;
   let hp = Math.round(b.hp * hpScale);
   if (kind === "boss") {
     const nextBigWave = Math.ceil((wave + 1) / 25) * 25;
-    const nextBigHp = ENEMIES.bigboss.hp * Math.pow(1.9, nextBigWave / 25 - 1);
+    const nextBigHp = ENEMIES.bigboss.hp * Math.pow(2.2, nextBigWave / 25 - 1);
     hp = Math.min(hp, Math.floor(nextBigHp / 2));
   }
   return {
     ...b, kind,
     hp,
     speed: b.boss ? b.speed
-      : Math.round(b.speed * (1 + Math.min(0.5, (wave - 1) * 0.02))),
-    reward: b.reward + Math.floor(wave / 4),
+      : Math.round(b.speed * (1 + Math.min(0.7, (wave - 1) * 0.025))),
+    reward: b.reward + Math.floor(wave / 3),
   };
 }
 
@@ -212,7 +215,7 @@ function bossKindForWave(wave) {
    a brute every eighth invader from wave 3, and a boss (big boss
    every 25th wave) bringing up the rear on boss waves. Endless. */
 function waveSpec(wave) {
-  const count = Math.min(60, 6 + wave * 2);
+  const count = Math.min(70, 6 + wave * 2 + Math.floor(Math.max(0, wave - 10) / 2));
   const kinds = [];
   for (let i = 0; i < count; i++) {
     if (wave >= 3 && i % 8 === 7) kinds.push("brute");
@@ -221,10 +224,10 @@ function waveSpec(wave) {
   }
   const boss = bossKindForWave(wave);
   if (boss) kinds.push(boss);
-  return { kinds, interval: Math.max(0.32, 0.95 - wave * 0.045), boss };
+  return { kinds, interval: Math.max(0.26, 0.95 - wave * 0.05), boss };
 }
 
-function waveBonus(wave) { return 20 + wave * 2; }
+function waveBonus(wave) { return 20 + wave * 3; }
 
 const SPEEDS = [1, 2, 4, 8];
 function nextSpeed(speed) {

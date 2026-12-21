@@ -244,3 +244,22 @@ why — other agents and accounts start cold from this repo.
   tokens. It runs `node --test` on PRs and pushes to `main`, plus
   `node scripts/policy-check.js` on PRs. This supersedes the
   "pending owner push" note in the CI section above.
+
+- 2026-12-20: Difficulty scales faster (board #169). Regular enemy HP
+  is unchanged through wave 5, then gains an extra quadratic term
+  `0.018×(wave−5)²` on top of the existing curve in `enemyStats`;
+  enemy speed is +2.5%/wave capped at +70% (was +2%, +50%); wave count
+  is `6 + 2×wave + floor(max(0, wave−10)/2)` capped at 70 (was cap 60,
+  no extra term); spawn interval is `max(0.26, 0.95 − 0.05×wave)`s
+  (was `max(0.32, 0.95 − 0.045×wave)`); boss HP scales ×1.7 per 5 waves
+  (was ×1.55) and big boss ×2.2 per 25 (was ×1.9), first boss (950) and
+  first big boss (12000) unchanged, regular boss still capped at half
+  the next big boss's HP (cap now binds from wave 30). Economy scaled
+  up modestly to keep upgrades attainable: kill reward bonus is
+  +1 per 3 waves (was per 4) and wave-clear bonus is `20 + 3×wave`
+  (was `20 + 2×wave`). Total wave HP before→after: wave 10
+  6836→7605, wave 20 29968→46244, wave 30 86707→145639, wave 50
+  244434→418709. Tests pin the new curve and the boss invariant;
+  `node --test` 25/25. This entry supersedes the scaling numbers in
+  "How the game works" above (appended at end-of-file per board
+  shared-file lane; integrator may fold it into the reference section).
