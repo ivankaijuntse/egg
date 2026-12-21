@@ -614,3 +614,19 @@ why — other agents and accounts start cold from this repo.
   Scrap Bank interest is still computed on held scrap before the
   wave bonus and placed-farm payout land. Verified: `node --test`
   44/44 (landscape + fart-gun + upgrade + carried-discount tests).
+
+- 2026-12-20: Every wave now carries a flat +10 regular invaders
+  (board #180). `waveSpec` adds 10 to the base count
+  `min(70, 6 + 2*wave + floor(max(0, wave-10)/2))`, so the effective
+  cap is 80 and late waves gain the full 10 (regular counts:
+  wave 1 8->18, 5 16->26, 10 26->36, 20 51->61, 50 70->80). Boss
+  count/HP unchanged (exactly one boss/big boss, still appended
+  last); runner/brute index rules unchanged, so mix proportions are
+  preserved. Spawn interval scales down by base/count
+  (`max(0.26, 0.95 - 0.05*wave) * base / (base + 10)`) so the extra
+  invaders arrive in about the same total spawn span instead of
+  stretching each wave. Kill rewards and `waveBonus` are unchanged:
+  the extra kills pay their usual scrap, no economy retune. Save
+  format untouched. Verified: `node --test` 45/45, including a new
+  test pinning counts at waves 1/5/10/20/50/200, single-boss
+  invariant, scaled intervals, and brute mix at wave 10.

@@ -18,7 +18,7 @@ test("waves scale and introduce enemy kinds in order", () => {
   assert.ok(w2.kinds.includes("runner") && !w2.kinds.includes("brute"));
   assert.ok(w3.kinds.includes("brute"));
   assert.ok(w3.kinds.length > w1.kinds.length);
-  assert.ok(w20.interval >= 0.26 && w20.kinds.length <= 71); // 70 + boss
+  assert.ok(w20.interval > 0 && w20.kinds.length <= 81); // 80 cap + boss
   assert.ok(g.enemyStats("grunt", 10).hp > g.enemyStats("grunt", 1).hp);
   assert.ok(g.waveBonus(5) > g.waveBonus(1));
 });
@@ -495,10 +495,10 @@ test("difficulty curve steepens after wave 5, early waves unchanged", () => {
   /* Faster, more numerous, and better-paying waves. */
   assert.equal(g.enemyStats("grunt", 20).speed, 77);
   assert.equal(g.enemyStats("grunt", 30).speed, 88); // +70% cap
-  assert.equal(g.waveSpec(20).kinds.length, 52); // 51 + boss
-  assert.equal(g.waveSpec(50).kinds.length, 71); // 70 cap + big boss
-  assert.ok(Math.abs(g.waveSpec(10).interval - 0.45) < 1e-9);
-  assert.equal(g.waveSpec(20).interval, 0.26);
+  assert.equal(g.waveSpec(20).kinds.length, 62); // 51 + 10 + boss
+  assert.equal(g.waveSpec(50).kinds.length, 81); // 70 cap + 10 + big boss
+  assert.ok(Math.abs(g.waveSpec(10).interval - 0.45 * 26 / 36) < 1e-9);
+  assert.ok(Math.abs(g.waveSpec(20).interval - 0.26 * 51 / 61) < 1e-9);
   assert.equal(g.enemyStats("grunt", 30).reward, 17);
   assert.equal(g.waveBonus(30), 110);
   /* Boss curves steepen too; first boss/big boss unchanged. */
@@ -926,4 +926,28 @@ test("carried invested is discount-aware; no mint after switch/save (board #203)
   /* Without the discount, carried invested is the plain total. */
   const plain = g.switchLandscape({ ...state, upgrades: [] }, "canyon");
   assert.equal(plain.carried[0].invested, g.investedFor("cannon", 3));
+});
+
+test("every wave has +10 regular invaders, boss count unchanged (board #180)", () => {
+  /* Regular counts before -> after: w1 8->18, w5 16->26, w10 26->36,
+     w20 51->61, w50 70->80 (cap raised with the +10). */
+  const regular = w => g.waveSpec(w).kinds.filter(k => k !== "boss" && k !== "bigboss").length;
+  assert.equal(regular(1), 18);
+  assert.equal(regular(5), 26);
+  assert.equal(regular(10), 36);
+  assert.equal(regular(20), 61);
+  assert.equal(regular(50), 80);
+  assert.equal(regular(200), 80);
+  /* Exactly one boss on boss waves, none otherwise; boss stays last. */
+  for (const w of [5, 10, 20, 25, 50]) {
+    const kinds = g.waveSpec(w).kinds;
+    assert.equal(kinds.filter(k => k === "boss" || k === "bigboss").length, 1);
+  }
+  assert.equal(g.waveSpec(1).kinds.length, 18);
+  /* Spawn span stays near the old wave's: interval scales by base/count. */
+  assert.ok(Math.abs(g.waveSpec(1).interval - 0.9 * 8 / 18) < 1e-9);
+  assert.ok(Math.abs(g.waveSpec(50).interval - 0.26 * 70 / 80) < 1e-9);
+  /* Mix proportions preserved by the same index rules. */
+  const w10 = g.waveSpec(10).kinds;
+  assert.equal(w10.filter(k => k === "brute").length, 4); // i = 7,15,23,31
 });
