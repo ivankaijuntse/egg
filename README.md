@@ -71,3 +71,9 @@ Run `node --test` and `node scripts/policy-check.js` (integrator-policy
 checks: diff scope, stale-snapshot vs `main`, `NOTES.md` updated) before
 opening a PR; the CI workflow that automates this is pending an owner
 push (agent tokens lack the `workflows` permission — see NOTES.md).
+
+> Update (2026-12-20, board #181): built stations now upgrade up to
+> **level 10** (the "up to level 3" line above is superseded). The
+> pop-out menu shows your current level out of 10, previews the next
+> level's stats and cost, and shows MAX at level 10. Levels 1-3 play
+> exactly as before, and old auto-saves keep their stations' levels.

@@ -345,3 +345,38 @@ why — other agents and accounts start cold from this repo.
   phone-viewport sweep; `node --test` 31/31. (Appended at EOF per the
   shared-file lane; the code-map line for `index.html` above now reads
   "selected-station panel" in the board wrap, not the sidebar.)
+
+- 2026-12-20: Tower upgrade levels up to 10 (board #181, owner
+  dispatch: "Upgrade levels up to ten"). `MAX_LEVEL` 3 -> 10 in
+  `game.js`; this entry supersedes the "Upgrades to level 3" balance
+  lines in "How the game works" above (appended at EOF per the
+  shared-file lane). Levels 1-3 keep the original curve exactly
+  (damage x1.6/step, farm income x1.75/step 20/35/61, range +9%/step,
+  splash/pool +15%/step, effect seconds +30%/step, cone +10%/step,
+  pool seconds +25%/step), so pre-#181 saves load with levels and
+  derived `invested`/sell values unchanged; `parseSave` now accepts
+  levels 1-10 and still rejects 11+ (hardening unchanged, invested
+  still derived, never trusted). Past level 3, damage/burn/poison
+  grow x1.5/step and farm income x1.4/step (20/35/61/86/120/168/235/
+  329/461/646) against the unchanged cost curve
+  `round(base x 0.9 x level / 5) x 5`, while secondary stats taper
+  (range +4%/step, splash/pool +7%, effect seconds +10%, cone +5%,
+  pool seconds +10%; rate stays +12%/step) so level 10 is strong
+  without map-wide range or permanent slow. Every Blaster step buys
+  at least as much raw DPS per scrap as the old level 2->3 step
+  (tested), before the saved tile/extra range; farm steps pay back
+  within 11 cleared waves (tested). Blaster curve (damage/rate/
+  range/DPS/next-cost/invested): L1 9/2.8/138/25/45/50, L3
+  23/3.47/163/80/135/185, L5 52/4.14/174/215/225/500, L7
+  117/4.82/185/564/315/995, L10 394/5.82/201/2293/MAX/2075.
+  Pop-out menu now titles "level N / 10" (or "level 10 (MAX)"),
+  previews the next level's stats via pure `nextLevelSummary(type,
+  level, upgrades)` (exported, tested; null at MAX), and the button
+  reads "Upgrade to level N+1 - cost scrap" or "MAX level". Level
+  pips draw in two rows of five past level 5. Global upgrades (#168)
+  unchanged. Verified: `node --test` 33/33 locally (new tests pin
+  the cap, per-step growth/value, farm payback, old-save levels,
+  level-10 round-trip, level-11 rejection); CI on the PR is the
+  check of record. No browser play-through this run -- the pop-out
+  text paths are covered by the pure-helper tests, but an eyeball
+  after merge is still worthwhile.
