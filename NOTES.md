@@ -317,3 +317,31 @@ why — other agents and accounts start cold from this repo.
   wants an eyeball on the PR preview/live site after merge. (Appended at
   EOF per the shared-file lane; the code-map line for `style.css` above
   still applies, with this entry as the sidebar-scroll reference.)
+
+- 2026-12-20: Tower upgrade menu pops out on screen (board #177, owner
+  dispatch: "Tower Upgrade menu should pop out on the screen instead of
+  being at the bottom of the menu"). The `#selected` panel moved out of
+  the sidebar into the board wrap in `index.html` (exactly one upgrade
+  menu; title/info/Upgrade/Sell unchanged, plus a × close button) and
+  is `position: fixed` in `style.css`, anchored beside the selected
+  tower rather than a fixed canvas-edge overlay, so the menu sits next
+  to the station it edits. Pure `popoutPosition(anchorX, anchorY,
+  anchorHalf, panelW, panelH, viewW, viewH)` in `game.js` (exported,
+  tested) prefers the right of the tile, flips left near the right
+  edge, and clamps both axes inside the viewport with an 8px margin;
+  CSS caps the panel at `100vw/100dvh - 16px`, so a clamped panel is
+  never clipped at laptop or small/mobile sizes. `positionSelected()`
+  converts the tower's logical position through the canvas rect;
+  `syncUI()` re-anchors when the selection changes tower or the panel
+  size changes, and window scroll/resize re-anchor too (fixed panels
+  otherwise detach). Close paths: × button, `Esc` (now handled before
+  the button-focus guard, so it works with focus inside the panel),
+  clicking anywhere outside the panel (document `pointerdown`; canvas
+  clicks excluded because the canvas handler already selects another
+  tower or deselects-and-builds, preserving click-to-place mapping and
+  placement flow), and sell/restart/game-over clearing `S.selected`.
+  Affordability/disabled states still update live via the per-frame
+  `syncUI()`. Tests pin the anchor/flip/clamp geometry incl. a
+  phone-viewport sweep; `node --test` 31/31. (Appended at EOF per the
+  shared-file lane; the code-map line for `index.html` above now reads
+  "selected-station panel" in the board wrap, not the sidebar.)

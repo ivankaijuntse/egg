@@ -77,8 +77,30 @@ button:disabled { opacity: .45; cursor: default; }
 button.primary { width: 100%; background: var(--accent); border-color: var(--accent); color: #241a02; font-weight: 800; padding: 12px; }
 .controls { display: grid; gap: 8px; }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
-#selected { background: var(--panel-2); border-radius: 10px; padding: 12px; display: grid; gap: 8px; }
+/* Selected-station upgrade menu: pops out on screen beside the tower
+   instead of sitting at the bottom of the side menu. game.js anchors it
+   (position:fixed, flipped/clamped by popoutPosition); the size caps
+   here guarantee a clamped position always fits the viewport, and it
+   only intercepts clicks on itself, never the canvas around it. */
+#selected {
+  position: fixed; z-index: 20; left: 8px; top: 8px;
+  width: 260px; max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--accent);
+  border-radius: 12px; padding: 12px; display: grid; gap: 8px;
+  box-shadow: 0 18px 50px rgb(0 0 0 / .55);
+}
 #selected[hidden] { display: none; }
+#selected:not([hidden]) { animation: selected-pop .14s ease-out; }
+#selected[data-side="right"] { transform-origin: left center; }
+#selected[data-side="left"] { transform-origin: right center; }
+@keyframes selected-pop {
+  from { opacity: 0; transform: scale(.94); }
+  to { opacity: 1; transform: scale(1); }
+}
+.selected-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#selected h2 { margin: 0; font-size: 16px; }
+#selected-close { padding: 2px 10px; font-size: 18px; line-height: 1.2; }
 #selected p { margin: 0; color: var(--muted); font-size: 14px; }
 #status { margin: 0; color: var(--muted); min-height: 2.9em; font-size: 14px; }
 details { color: var(--muted); font-size: 14px; }

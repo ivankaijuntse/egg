@@ -17,6 +17,17 @@
 <main>
   <section class="board-wrap" aria-label="Game map">
     <canvas id="game" width="960" height="600" aria-label="2D map. Invaders follow the path from the left toward the Egg on the right. Click a tile to place the selected station."></canvas>
+    <div id="selected" role="dialog" aria-labelledby="selected-title" hidden>
+      <div class="selected-head">
+        <h2 id="selected-title">Station</h2>
+        <button id="selected-close" type="button" aria-label="Close station menu">×</button>
+      </div>
+      <p id="selected-info"></p>
+      <div class="row">
+        <button id="upgrade" type="button">Upgrade</button>
+        <button id="sell" type="button">Sell</button>
+      </div>
+    </div>
     <div id="overlay" hidden>
       <h2 id="overlay-title">The Egg has cracked</h2>
       <p id="overlay-text"></p>
@@ -38,15 +49,6 @@
     <h2>Upgrades</h2>
     <div id="upgrades" role="group" aria-label="Buy a one-time global upgrade"></div>
 
-    <div id="selected" hidden>
-      <h2 id="selected-title">Station</h2>
-      <p id="selected-info"></p>
-      <div class="row">
-        <button id="upgrade" type="button">Upgrade</button>
-        <button id="sell" type="button">Sell</button>
-      </div>
-    </div>
-
     <div class="controls">
       <button id="start-wave" type="button" class="primary">Start wave 1</button>
       <div class="row">
@@ -66,7 +68,7 @@
       <ul>
         <li>Invaders follow the dirt path toward the Egg. If one reaches it, the Egg loses HP.</li>
         <li>Click a station card (or press 1–6), then click any tile off the path to build.</li>
-        <li>Click a built station to upgrade it (up to level 3) or sell it.</li>
+        <li>Click a built station and its upgrade menu pops out beside it on the map — upgrade it (up to level 3) or sell it there; close it with ×, Esc, or by clicking elsewhere.</li>
         <li>The <strong>Upgrades</strong> list sells ten one-time global upgrades — damage, speed, range, stronger frost/cannon/flame/poison, richer farms and bounties, and Egg repair — each owned for the rest of the run.</li>
         <li>Frost slows invaders, Cannons splash groups, Blasters are cheap and fast.</li>
         <li>Flamethrowers spray a short cone of fire and set invaders burning; Poison drops puddles on the path that poison anything standing in them; Scrap Farms don't attack but pay scrap after each cleared wave.</li>
