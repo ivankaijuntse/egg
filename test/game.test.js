@@ -123,18 +123,20 @@ test("old saves keep their levels; level 10 saves, 11 is rejected", () => {
   assert.equal(g.parseSave(g.serializeSave(state)).stations[0].level, 10);
 });
 
-test("speed cycles 1-2-4-8-16-32-64 and auto-wave delay is set", () => {
-  assert.deepEqual(g.SPEEDS, [1, 2, 4, 8, 16, 32, 64]);
+test("speed cycles 1-2-4-8-16-32-64-128 and auto-wave delay is set", () => {
+  assert.deepEqual(g.SPEEDS, [1, 2, 4, 8, 16, 32, 64, 128]);
   assert.equal(g.nextSpeed(1), 2);
   assert.equal(g.nextSpeed(2), 4);
   assert.equal(g.nextSpeed(4), 8);
   assert.equal(g.nextSpeed(8), 16);
   assert.equal(g.nextSpeed(16), 32);
   assert.equal(g.nextSpeed(32), 64);
-  assert.equal(g.nextSpeed(64), 1);
+  assert.equal(g.nextSpeed(64), 128);
+  assert.equal(g.nextSpeed(128), 1);
+  assert.equal(g.nextSpeed(999), 1); // invalid persisted value falls back
   /* Persisted preferences: every listed speed (old saves included)
      is accepted by the SPEEDS.includes check on load. */
-  for (const speed of [1, 2, 4, 8, 16, 32, 64])
+  for (const speed of [1, 2, 4, 8, 16, 32, 64, 128])
     assert.ok(g.SPEEDS.includes(speed));
   assert.ok(g.AUTO_WAVE_DELAY > 0);
 });
@@ -507,7 +509,7 @@ test("difficulty curve steepens after wave 5, early waves unchanged", () => {
   assert.equal(g.enemyStats("bigboss", 50).hp, 26400);
 });
 
-test("16x/64x substeps cap step size, never total simulated time", () => {
+test("16x/64x/128x substeps cap step size, never total simulated time", () => {
   const sum = steps => steps.reduce((a, b) => a + b, 0);
   /* A 60fps frame at 16x advances ~16x game time in <=0.05s steps. */
   const frame = g.simulationSteps(1 / 60, 16);
@@ -541,6 +543,18 @@ test("16x/64x substeps cap step size, never total simulated time", () => {
   assert.ok(Math.abs(sum(hitch64) - 3.2) < 1e-12);
   assert.ok(hitch64.every(step => step <= g.MAX_SUBSTEP));
   assert.deepEqual(g.simulationSteps(10, 64), hitch64);
+  /* 128x: a 60fps frame advances 128/60s of game time in 43 substeps,
+     a hitched frame exactly 128 substeps of 0.05s (6.4s game time) --
+     the per-frame cap, so a slow frame cannot spiral. */
+  const frame128 = g.simulationSteps(1 / 60, 128);
+  assert.equal(frame128.length, 43);
+  assert.ok(Math.abs(sum(frame128) - 128 / 60) < 1e-12);
+  assert.ok(frame128.every(step => step > 0 && step <= g.MAX_SUBSTEP));
+  const hitch128 = g.simulationSteps(g.MAX_FRAME_DT, 128);
+  assert.equal(hitch128.length, 128);
+  assert.ok(Math.abs(sum(hitch128) - 6.4) < 1e-12);
+  assert.ok(hitch128.every(step => step <= g.MAX_SUBSTEP));
+  assert.deepEqual(g.simulationSteps(10, 128), hitch128);
   assert.deepEqual(g.simulationSteps(0, 16), []);
   assert.deepEqual(g.simulationSteps(-1, 16), []);
 });
