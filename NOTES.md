@@ -24,7 +24,8 @@ why — other agents and accounts start cold from this repo.
     `canPlaceTile(col,row,occupied,landscapeId)`, `switchLandscape`/`carriedGroups`/`takeCarried`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
     `sellValue`, `pickTarget`, `laserTarget`, `laserBeamDps`,
-    `laserBeamDamage`, `tickTimer`, `applyEffect`, `gasCloudEffect`,
+    `laserBeamDamage`, `homingStep`, `missileSplashDamage`,
+    `tickTimer`, `applyEffect`, `gasCloudEffect`,
     `addGasCloud`,
     `enemyStats`, `waveSpec`, `waveBonus`,
     `isPrimaryPointer`, `investedFor`, `serializeSave`/`parseSave`,
@@ -70,8 +71,10 @@ why — other agents and accounts start cold from this repo.
   Station cooldowns and the spawn timer
   carry their overshoot into the next period (`tickTimer`), so fire and
   spawn rates don't depend on frame rate or game speed; idle stations
-  bank no shots. Projectiles home to their target; Cannon shells
-  explode at the last known position with splash even if the target died.
+  bank no shots. Projectiles home to their target (`homingStep`
+  clamps each step to the target point, so no dt can tunnel past it);
+  Cannon shells and missiles explode at the last known position with
+  splash even if the target died mid-flight — neither retargets.
 - Economy: start 180 scrap, Egg 20 HP. Kill rewards by kind
   (grunt 7 / runner 6 / brute 20 / boss 140 / big boss 550, +1 per
   4 waves); wave-clear bonus `20 + 2×wave`, plus farm income (below).
@@ -98,7 +101,15 @@ why — other agents and accounts start cold from this repo.
   integral per substep, `laserBeamDamage`, so DPS is identical at any
   frame rate/speed; Heavy Caliber scales beam damage, Rapid Cycling
   shortens the ramp, Long Barrels extends range; hotkey 8, appended
-  after the Fart Gun so hotkeys 1–7 are unchanged).
+  after the Fart Gun so hotkeys 1–7 are unchanged),
+  Missile Launcher 150 (dmg 80, 0.3/s — the slowest fire rate — range
+  260, the longest of any station, splash 80 with damage falling off
+  linearly to half at the splash edge, `missileSplashDamage`; slow
+  220px/s homing missiles, up to ~1.2s travel at max range, splashing
+  at the last known position if the target dies mid-flight; sustained
+  damage per scrap 0.16 is deliberately below Cannon's 0.18, so it
+  buys coverage and burst, not efficiency; hotkey 9, appended after
+  the Laser Gun so hotkeys 1–8 are unchanged).
   Burn and poison are per-enemy damage-over-time timers applied through
   `damage()`/`applyEffect`; a weaker slow/burn/poison application never
   overwrites, shortens, or extends a stronger active effect, and an
@@ -129,7 +140,7 @@ why — other agents and accounts start cold from this repo.
   `1 − (1 − slowFactor) × (1 − slowResist)`. The start-wave button and
   status line warn on boss waves; a crowned sprite with a pulsing aura
   and a top-of-map HP bar mark the boss in play.
-- Controls: click card or 1–8 to choose, click tile to build (stays
+- Controls: click card or 1–9 to choose, click tile to build (stays
   selected for repeat building), click station to select/upgrade/sell,
   Space next wave, P pause, Esc/right-click deselect (only the primary
   pointer button builds/selects — `isPrimaryPointer` guards
@@ -704,6 +715,42 @@ why — other agents and accounts start cold from this repo.
   carry across landscape switches at level, re-place free, and a
   save with both placed + carried round-trips. `node --test` 48/48
   on the rebased head.
+- 2026-12-20: Missile Launcher station added (board #188). Ninth
+  station, appended after the Laser Gun so hotkeys 1-8 keep their
+  stations (missile is 9; the keydown handler already keys off
+  `Object.keys(STATIONS)`, and the sidebar card is built from
+  `STATIONS` like every station). 150 scrap, range 260 (longest of
+  any station; Cannon next at 172), damage 80, rate 0.3/s (slowest),
+  splash 80, projectile speed 220. Balance vs Cannon (110, dmg 36,
+  0.55/s, range 172, splash 64): the missile buys coverage and burst
+  at worse sustained damage per scrap (24 DPS/150 = 0.16 vs
+  19.8/110 = 0.18), splash damage falls off linearly to half at the
+  edge (`missileSplashDamage`; Cannon splash stays flat), and the
+  slow missile's travel time (~1.2s at max range) plus heavy overkill
+  vs grunts/runners waste shots Cannon would not. Homing rule: tracks
+  its target while it lives; if the target dies mid-flight it
+  continues to the last known position and splashes there (the
+  existing Cannon rule), never retargeting. Projectile movement for
+  every station now goes through the pure `homingStep`, which clamps
+  a step to the target point (arrival within max(step, 6px)), so no
+  dt can tunnel past a target at 16x/64x or beyond; behavior is
+  otherwise identical to the inline code it replaced. Levels to 10
+  via the generic scaling (L10 dmg 5498, range 398, splash 160);
+  globals apply through the generic fields -- Heavy Caliber, Rapid
+  Cycling, Long Barrels, Cluster Shells (splash +75%), Accelerated
+  Rounds, Efficient Assembly -- with no station-id special cases.
+  Save format unchanged: the type is accepted because station types
+  are own keys of `STATIONS` (flagged tier B for that validation
+  surface), pre-missile saves load unchanged, carried missiles
+  validate with derived invested, prototype-key rejection untouched.
+  Silo sprite, elongated missile projectile with flame tail and smoke
+  trail (game-time rate), launch/impact bursts with a small shake,
+  and pop-out/next-level missile text included. Tests pin the roster
+  order/hotkey, longest-range/slowest-rate balance vs Cannon, level
+  and global scaling, `homingStep` clamping at huge dt, splash
+  falloff, and placed+carried save round-trip + old-save loading;
+  `node --test` 52/52, `node --check game.js` clean. No real-browser
+  eyeball this run, so missile visuals still want one after merge.
 - 2026-12-20: 128× game speed added (board #220, owner dispatch
   "X128speed"). `SPEEDS` is now 1×/2×/4×/8×/16×/32×/64×/128×; F key,
   Speed button and persisted `egg.speed` all cycle/load it (old saved
