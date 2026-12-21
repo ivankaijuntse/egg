@@ -67,8 +67,8 @@ test("levels 4-10 keep growing without a trap step (board #181)", () => {
     let prev = g.stationStats(type, 1);
     for (let level = 2; level <= g.MAX_LEVEL; level++) {
       const st = g.stationStats(type, level);
-      const power = st.income || st.poisonDps || st.gasDps || st.damage;
-      const prevPower = prev.income || prev.poisonDps || prev.gasDps || prev.damage;
+      const power = st.income || st.poisonDps || st.gasDps || st.beamDps || st.damage;
+      const prevPower = prev.income || prev.poisonDps || prev.gasDps || prev.beamDps || prev.damage;
       assert.ok(power > prevPower, `${type} level ${level} power grows`);
       assert.ok(g.upgradeCost(type, level - 1) > 0, `${type} level ${level} buyable`);
       if (level > 2)
@@ -156,7 +156,7 @@ test("save round-trips and rejects invalid saves", () => {
   const bad = (patch) => g.parseSave(JSON.stringify(
     { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [], ...patch }));
   assert.equal(bad({ lives: 0 }), null); // dead run doesn't restore
-  assert.equal(bad({ stations: [{ type: "laser", col: 0, row: 0, level: 1, invested: 1 }] }), null);
+  assert.equal(bad({ stations: [{ type: "no-such-station", col: 0, row: 0, level: 1, invested: 1 }] }), null);
   assert.equal(bad({ stations: [{ type: "blaster", col: 0, row: 2, level: 1, invested: 50 }] }), null); // on path
   assert.equal(bad({ stations: [
     { type: "blaster", col: 0, row: 0, level: 1, invested: 50 },
@@ -722,7 +722,10 @@ test("old saves load on Meadow intact; landscape+carried round-trip (#183)", () 
   assert.equal(bad({ carried: "blaster" }), null);
   assert.equal(bad({ carried: [null] }), null);
   assert.equal(bad({ carried: [{ type: "constructor", level: 1 }] }), null);
-  assert.equal(bad({ carried: [{ type: "laser", level: 1 }] }), null);
+  /* A carried laser is valid now that the station exists (#187+#183);
+     invested is derived, never trusted from the save. */
+  assert.deepEqual(bad({ carried: [{ type: "laser", level: 2, invested: 1e12 }] }).carried,
+    [{ type: "laser", level: 2, invested: g.investedFor("laser", 2) }]);
   assert.equal(bad({ carried: [{ type: "blaster", level: 0 }] }), null);
   assert.equal(bad({ carried: [{ type: "blaster", level: 11 }] }), null);
   assert.equal(bad({ carried: [{ type: "blaster", level: 2.5 }] }), null);
@@ -926,4 +929,130 @@ test("carried invested is discount-aware; no mint after switch/save (board #203)
   /* Without the discount, carried invested is the plain total. */
   const plain = g.switchLandscape({ ...state, upgrades: [] }, "canyon");
   assert.equal(plain.carried[0].invested, g.investedFor("cannon", 3));
+});
+
+test("laser gun: ramped continuous beam, sticky lock, retarget resets (board #187)", () => {
+  const l1 = g.stationStats("laser", 1);
+  assert.equal(g.STATIONS.laser.cost, 120);
+  assert.deepEqual([l1.range, l1.beamDps, l1.rampMax, l1.rampSeconds], [155, 18, 3, 3]);
+  assert.equal(l1.damage, 0); // no projectile/instant-hit damage
+  /* Ramp pins: 18 -> 54 dmg/s linearly over 3s of lock, then flat. */
+  assert.equal(g.laserBeamDps(l1, 0), 18);
+  assert.equal(g.laserBeamDps(l1, 1.5), 36);
+  assert.equal(g.laserBeamDps(l1, 3), 54);
+  assert.equal(g.laserBeamDps(l1, 30), 54);
+  /* Exact integral: first 3s of lock deal 108, each later second 54,
+     and splitting into substeps (any frame rate / game speed) is equal. */
+  assert.equal(g.laserBeamDamage(l1, 0, 3), 108);
+  assert.equal(g.laserBeamDamage(l1, 3, 2), 108);
+  let split = 0;
+  for (let i = 0; i < 100; i++) split += g.laserBeamDamage(l1, i * 0.05, 0.05);
+  assert.ok(Math.abs(split - g.laserBeamDamage(l1, 0, 5)) < 1e-9);
+  assert.equal(g.laserBeamDamage(g.stationStats("blaster", 1), 0, 1), 0);
+  /* Sticky lock: an overtaking invader does not steal the beam while
+     the lock lives in range (Frost synergy); death or leaving range
+     retargets to the furthest-along invader, corpses skipped. */
+  const lock = { hp: 50, x: 60, y: 0, radius: 16, dist: 500 };
+  const ahead = { hp: 50, x: 70, y: 0, radius: 16, dist: 900 };
+  assert.equal(g.laserTarget(lock, [lock, ahead], 0, 0, 155), lock);
+  assert.equal(g.laserTarget(null, [lock, ahead], 0, 0, 155), ahead);
+  lock.hp = 0;
+  assert.equal(g.laserTarget(lock, [lock, ahead], 0, 0, 155), ahead);
+  lock.hp = 50; lock.x = 500; // left range
+  assert.equal(g.laserTarget(lock, [lock, ahead], 0, 0, 155), ahead);
+  assert.equal(g.laserTarget(lock, [lock], 0, 0, 155), null);
+  /* Levels and globals: beam scales x1.6/step to level 10, Heavy
+     Caliber +40% beam, Long Barrels +25% range, Rapid Cycling ramps
+     35% faster; station-specific globals do not leak in. */
+  assert.equal(g.stationStats("laser", 10).beamDps, 1237);
+  assert.ok(g.stationStats("laser", 10).range > l1.range);
+  assert.equal(g.upgradeCost("laser", 10), null);
+  assert.equal(g.stationStats("laser", 1, ["heavyCaliber"]).beamDps, 25);
+  assert.equal(g.stationStats("laser", 1, ["longBarrels"]).range, 194);
+  assert.ok(Math.abs(g.stationStats("laser", 1, ["rapidCycling"]).rampSeconds - 3 / 1.35) < 0.001);
+  assert.equal(g.stationStats("laser", 1, ["napalm"]).beamDps, 18);
+  assert.match(g.nextLevelSummary("laser", 1), /beam 29→87 dmg\/s/);
+  assert.equal(g.nextLevelSummary("laser", 10), null);
+});
+
+test("laser saves round-trip; pre-laser saves still load (board #187)", () => {
+  const state = { scrap: 60, lives: 20, wave: 4, score: 99, upgrades: [],
+    stations: [{ type: "laser", col: 2, row: 1, level: 10, invested: 1 }] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.equal(parsed.stations[0].type, "laser");
+  assert.equal(parsed.stations[0].level, 10);
+  assert.equal(parsed.stations[0].invested, g.investedFor("laser", 10)); // derived
+  /* A save from before the laser existed loads unchanged. */
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 20, wave: 3, score: 5,
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 185 }] });
+  assert.equal(g.parseSave(old).stations[0].type, "blaster");
+  /* Hardening unchanged: prototype keys still rejected as types. */
+  const bad = (type) => g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 20,
+    wave: 0, score: 0, stations: [{ type, col: 0, row: 0, level: 1 }] }));
+  assert.equal(bad("constructor"), null);
+  assert.equal(bad("laser "), null);
+});
+
+test("laser carries across landscapes and reloads carried (board #205)", () => {
+  /* Placed laser on Meadow -> switch to Canyon: carried at its level,
+     count preserved, re-placeable free; switching again loses nothing. */
+  const state = { landscape: "meadow", running: false, over: false, carried: [],
+    stations: [{ type: "laser", col: 0, row: 0, level: 4,
+                 invested: g.investedFor("laser", 4) },
+               { type: "blaster", col: 1, row: 0, level: 1, invested: 50 }] };
+  const next = g.switchLandscape(state, "canyon");
+  assert.deepEqual(next.carried.map(s => `${s.type}:${s.level}`),
+    ["laser:4", "blaster:1"]);
+  assert.equal(next.carried[0].invested, g.investedFor("laser", 4));
+  assert.deepEqual(g.carriedGroups(next.carried)[1],
+    { type: "laser", level: 4, count: 1, invested: g.investedFor("laser", 4) });
+  const taken = g.takeCarried(next.carried, "laser", 4);
+  assert.equal(taken.station.type, "laser");
+  assert.equal(taken.carried.length, 1);
+  const again = g.switchLandscape({ ...state, ...next }, "highlands");
+  assert.deepEqual(again.carried, next.carried);
+  /* Canyon save with a placed laser (0,0 is open on Canyon) plus a
+     carried laser round-trips; invested derived for both. */
+  const saved = { scrap: 9, lives: 20, wave: 3, score: 0, upgrades: [],
+    landscape: "canyon",
+    stations: [{ type: "laser", col: 0, row: 0, level: 1, invested: 120 }],
+    carried: [{ type: "laser", level: 4, invested: g.investedFor("laser", 4) }] };
+  const parsed = g.parseSave(g.serializeSave(saved));
+  assert.equal(parsed.landscape, "canyon");
+  assert.deepEqual(parsed.stations.map(s => s.type), ["laser"]);
+  assert.deepEqual(parsed.carried, saved.carried);
+});
+
+test("laser + fart gun together: hotkeys, carry and save (board #208)", () => {
+  /* Fart gun merged first and keeps key 7; laser appended after it is 8;
+     keys 1-6 unchanged (station order is the hotkey order). */
+  assert.deepEqual(Object.keys(g.STATIONS),
+    ["blaster", "frost", "cannon", "flame", "poison", "farm", "fart", "laser"]);
+  /* Both placed on Meadow -> switch to Canyon: both carried at level,
+     re-placeable free, and switching again loses neither. */
+  const state = { landscape: "meadow", running: false, over: false, carried: [],
+    stations: [{ type: "fart", col: 0, row: 0, level: 3,
+                 invested: g.investedFor("fart", 3) },
+               { type: "laser", col: 1, row: 0, level: 4,
+                 invested: g.investedFor("laser", 4) }] };
+  const next = g.switchLandscape(state, "canyon");
+  assert.deepEqual(next.carried.map(s => `${s.type}:${s.level}`),
+    ["fart:3", "laser:4"]);
+  const takenFart = g.takeCarried(next.carried, "fart", 3);
+  assert.equal(takenFart.station.type, "fart");
+  const takenLaser = g.takeCarried(takenFart.carried, "laser", 4);
+  assert.equal(takenLaser.station.type, "laser");
+  assert.equal(takenLaser.carried.length, 0);
+  const again = g.switchLandscape({ ...state, ...next }, "highlands");
+  assert.deepEqual(again.carried, next.carried);
+  /* A save holding both types, placed and carried, round-trips. */
+  const saved = { scrap: 9, lives: 20, wave: 3, score: 0, upgrades: [],
+    landscape: "canyon",
+    stations: [{ type: "fart", col: 0, row: 0, level: 1, invested: 95 },
+               { type: "laser", col: 1, row: 0, level: 1, invested: 120 }],
+    carried: [{ type: "fart", level: 3, invested: g.investedFor("fart", 3) },
+              { type: "laser", level: 4, invested: g.investedFor("laser", 4) }] };
+  const parsed = g.parseSave(g.serializeSave(saved));
+  assert.deepEqual(parsed.stations.map(s => s.type), ["fart", "laser"]);
+  assert.deepEqual(parsed.carried, saved.carried);
 });
