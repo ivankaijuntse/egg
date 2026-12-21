@@ -207,6 +207,40 @@ test("farm income sums farms by level and ignores attackers", () => {
   assert.ok(g.STATIONS.farm.cost / one <= 6);
 });
 
+test("farm wave bonus pays 20% of wave kill scrap per farm (board #190)", () => {
+  const farm = level => ({ type: "farm", level });
+  assert.equal(g.FARM_WAVE_BONUS_RATE, 0.2);
+  /* 0 farms / no kill scrap: no bonus, attackers never count. */
+  assert.equal(g.farmWaveBonus([], 500), 0);
+  assert.equal(g.farmWaveBonus([{ type: "blaster", level: 3 }], 500), 0);
+  assert.equal(g.farmWaveBonus([farm(1)], 0), 0);
+  /* 1 farm = 20%, 2 farms = 40% (additive), on top of flat income. */
+  assert.equal(g.farmWaveBonus([farm(1)], 500), 100);
+  assert.equal(g.farmWaveBonus([farm(1), farm(1)], 500), 200);
+  assert.equal(g.farmIncome([farm(1)]) + g.farmWaveBonus([farm(1)], 500), 20 + 100);
+  /* Rounded down per farm: 103 kill scrap pays 20 per farm, and the
+     per-farm shares sum to the total (no fractional scrap). */
+  assert.equal(g.farmWaveBonus([farm(1)], 103), 20);
+  assert.equal(g.farmWaveBonus([farm(1), farm(1)], 103), 40);
+  assert.equal(g.farmWaveBonus([farm(1)], 4), 0);
+  /* Level-flat: levels scale the flat income only, not the 20%. */
+  assert.equal(g.farmWaveBonus([farm(10)], 500), g.farmWaveBonus([farm(1)], 500));
+  assert.ok(g.farmIncome([farm(10)]) > g.farmIncome([farm(1)]));
+  /* No recursion: the bonus base is kill scrap only, so paying the
+     bonus does not feed itself -- same base, same bonus, and the
+     flat payout / wave bonus are not part of the base. */
+  const bonus = g.farmWaveBonus([farm(1)], 500);
+  assert.equal(g.farmWaveBonus([farm(1)], 500), bonus);
+  /* Economy rule: Golden Harvest doubles flat income only; Bounty
+     Board raises the kill scrap actually paid, which is the base. */
+  assert.equal(g.farmIncome([farm(1)], ["goldenHarvest"]), 40);
+  assert.equal(g.killReward(100, ["bountyBoard"]), 140);
+  assert.equal(g.farmWaveBonus([farm(1)], g.killReward(100, ["bountyBoard"])), 28);
+  /* Player-facing text names the 20%. */
+  assert.match(g.STATIONS.farm.blurb, /20% of wave kill scrap/);
+  assert.match(g.nextLevelSummary("farm", 1), /20% of wave kill scrap/);
+});
+
 test("flame cone covers its spread and range only", () => {
   const range = 110, cone = 1.2;
   assert.equal(g.inFlameCone(0, 0, 0, 50, 0, range, cone), true);        // dead ahead

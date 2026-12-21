@@ -830,3 +830,28 @@ why — other agents and accounts start cold from this repo.
   introduction/mix/stats/armor math/crit-through-armor/slow.
   Headless-Chrome screenshot was blocked by local policy, so the
   shell sprite is code-reviewed but not visually verified.
+- 2026-12-20: Scrap Farm wave bonus (board #190, owner dispatch
+  "Scrap farm adds 20% of scrap earned in wave"; base d992fb7, after
+  #180 +10 invaders, #218 harder scaling, #188 Missile Launcher and
+  #184 Bulwark merged). Rule: each placed farm pays, on wave clear
+  and on top of its flat income, 20% of the scrap earned from kills
+  that wave; stacking additive per farm (2 farms = 40%), rounded
+  down per farm so floaters sum to the total. "Earned" is kill
+  rewards actually paid (post-Bounty Board), tracked as
+  `S.waveKillScrap` (reset in `startWave`, added in `damage()`,
+  cleared after payout); wave-clear bonus, Scrap Bank interest,
+  sell refunds and farm payout itself never count (no recursion),
+  and interest is still computed before farm payout lands. The 20%
+  is level-flat: farm levels and Golden Harvest scale only the flat
+  income stat (economy rule at `UPGRADES`, pre-seeded by #191/#194;
+  Golden Harvest blurb now says "flat payout doubles"). Pure helper
+  `farmWaveBonus(stations, waveKillScrap)` + `FARM_WAVE_BONUS_RATE`
+  exported; wave-clear status shows the farm total with the wave
+  bonus split out, per-farm floaters show flat+share. Card blurb,
+  pop-out, next-level summary, README and index.html help name the
+  20%. Save format untouched (`waveKillScrap` is runtime-only;
+  checkpoints are between waves / at wave start, old saves load).
+  Worked example: 500 kill scrap, one level-1 farm -> 20 flat +
+  100 bonus = 120. Verified: `node --test` (count in PR), new test
+  pins 0/1/2 farms, per-farm rounding, level-flatness, no-recursion
+  base, and the Golden Harvest / Bounty Board interaction.

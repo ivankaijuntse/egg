@@ -145,3 +145,12 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > burning, poison, gas and the laser beam ignore armor entirely.
 > It costs 2 Egg HP if it gets through. Frost still slows it in
 > full.
+
+> Update (2026-12-20, board #190): each **Scrap Farm** now also adds
+> 20% of the scrap earned from kills during the wave, paid when the
+> wave clears, on top of its flat payout (so two farms add 40%).
+> Only kill scrap counts -- not the wave-clear bonus, interest, sell
+> refunds or the farm payout itself. Farm levels and Golden Harvest
+> still scale only the flat payout; the 20% is the same at every
+> level. Example: a wave earning 500 kill scrap with one level-1
+> farm pays 20 flat + 100 bonus = 120 from that farm.
