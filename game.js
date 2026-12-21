@@ -128,6 +128,27 @@ const STATIONS = {
              projectileSpeed: 0, color: "#ff4d6d", beamDps: 18,
              rampMax: 3, rampSeconds: 3,
              blurb: "Continuous beam that ramps up on one target" },
+  /* Missile Launcher (board #188), appended after the laser so the
+     existing stations keep hotkeys 1-8; the missile is 9. The far-
+     range heavy hitter: range 260 is the longest of any station
+     (Cannon, next longest, is 172) and each homing missile hits for
+     80 with an 80px splash (Cannon: 36 / 64px), paid for with the
+     slowest fire rate in the game (0.3/s vs Cannon 0.55/s), a slow
+     220px/s missile (up to ~1.2s travel at max range, so fast or
+     dying targets can waste much of a shot), heavy overkill against
+     grunts/runners, and the highest build cost (150). Sustained
+     damage per scrap is deliberately below Cannon's (24 DPS/150 =
+     0.16 vs 19.8/110 = 0.18) and splash damage falls off to half at
+     the edge (missileSplashDamage), so it buys coverage and burst,
+     not efficiency. Homing rule: the missile tracks its target while
+     it lives; if the target dies mid-flight it continues to the
+     target's last known position and splashes there (same rule as
+     Cannon shells), so a shot is only wasted if nothing is left
+     near that spot -- it never retargets to a fresh invader. */
+  missile: { name: "Missile Launcher", icon: "🚀", cost: 150, range: 260, damage: 80,
+             rate: 0.3, projectileSpeed: 220, color: "#9b7ede", splash: 80,
+             missile: true,
+             blurb: "Far-range homing missiles, heavy splash" },
 };
 
 const ENEMIES = {
@@ -297,7 +318,7 @@ function canPlaceTile(col, row, occupied, landscapeId = DEFAULT_LANDSCAPE) {
     !land.pathTiles.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
 }
 
-/* Only 8 types x 10 levels exist, and callers treat stats as read-only
+/* Only 9 types x 10 levels exist, and callers treat stats as read-only
    (projectiles/pools hold references), so memoize one frozen object
    per type+level instead of allocating per station per substep/frame.
    Level scaling (board #181, buffed board #191): damage/burn/poison
@@ -357,6 +378,11 @@ function stationStats(type, level, upgrades) {
        the burn/poison DoTs; Rapid Cycling shortens the ramp (the beam
        has no fire rate to raise); range uses the generic scaling and
        Long Barrels above. Ramp height/time are otherwise level-flat. */
+    /* Missile flag rides through for the impact/render branches; its
+       damage/range/rate/splash/projectileSpeed above are the generic
+       fields, so Heavy Caliber, Rapid Cycling, Long Barrels, Cluster
+       Shells and Accelerated Rounds all apply with no special case. */
+    missile: !!b.missile,
     beamDps: b.beamDps ? Math.round(b.beamDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
     rampMax: b.rampMax || 0,
     rampSeconds: b.rampSeconds ? +(b.rampSeconds / (has("rapidCycling") ? 1.35 : 1)).toFixed(3) : 0,
@@ -400,6 +426,8 @@ function nextLevelSummary(type, level, upgrades) {
     return `gas ${st.gasDps}/s · cloud ${st.cloudRadius}px for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`;
   if (st.beamDps)
     return `beam ${st.beamDps}→${st.beamDps * st.rampMax} dmg/s over ${st.rampSeconds}s lock · range ${st.range}`;
+  if (st.missile)
+    return `missile ${st.damage} dmg · splash ${st.splash} (half at edge) · range ${st.range} · ${st.rate}/s`;
   return `damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
     (st.splash ? ` · splash ${st.splash}` : "") +
     (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -459,6 +487,33 @@ function laserBeamDamage(stats, lockSeconds, dt) {
   };
   const t0 = Math.max(0, lockSeconds);
   return stats.beamDps * (area(t0 + dt) - area(t0));
+}
+
+/* One homing-projectile step toward (tx, ty), clamped so it can
+   never overshoot: if the target point is within this step's travel
+   (or the 6px arrival radius), the projectile arrives exactly there
+   instead of jumping past it and oscillating back. That makes
+   tunneling impossible at any dt -- substeps cap dt at MAX_SUBSTEP
+   anyway, but even a single huge step (128x without substepping, a
+   long hitch) lands on the target rather than past it. Used by every
+   projectile; the caller re-aims (tx, ty) at a living target each
+   substep and leaves the last known position when it dies. */
+function homingStep(x, y, tx, ty, speed, dt) {
+  const dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy);
+  const step = Math.max(0, speed) * Math.max(0, dt);
+  if (d <= Math.max(step, 6)) return { x: tx, y: ty, arrived: true };
+  return { x: x + dx / d * step, y: y + dy / d * step, arrived: false };
+}
+/* Missile splash damage at a distance from the impact point: full
+   damage at the center, falling linearly to half at the splash edge
+   (splash radius + the invader's radius, matching the hit test), and
+   zero outside. Cannon splash stays flat; the falloff is part of
+   what balances the missile's bigger splash and damage. */
+function missileSplashDamage(stats, distance, enemyRadius = 0) {
+  const reach = (stats.splash || 0) + enemyRadius;
+  if (!reach || !(distance <= reach)) return 0;
+  const frac = Math.max(0, Math.min(1, distance / reach));
+  return stats.damage * (1 - 0.5 * frac);
 }
 
 /* Advance a repeating timer (station cooldown, spawn interval) by dt.
@@ -822,7 +877,7 @@ if (typeof module !== "undefined") {
     switchLandscape, carriedGroups, takeCarried,
     hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage,
     DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, homingStep, missileSplashDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
@@ -1106,6 +1161,8 @@ if (typeof document !== "undefined") {
             ? `Gas ${st.gasDps}/s in a ${st.cloudRadius}px cloud for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`
           : st.beamDps
           ? `Beam ${st.beamDps}→${st.beamDps * st.rampMax} dmg/s over ${st.rampSeconds}s lock · range ${st.range}`
+          : st.missile
+          ? `Missile ${st.damage} dmg · splash ${st.splash} (half at edge) · range ${st.range} · ${st.rate}/s`
           : `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
             (st.splash ? ` · splash ${st.splash}` : "") +
             (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -1420,6 +1477,8 @@ if (typeof document !== "undefined") {
           } else {
             S.projectiles.push({ x: s.x + Math.cos(s.angle) * 18, y: s.y + Math.sin(s.angle) * 18,
               tx: target.x, ty: target.y, target, stats: st, speed: st.projectileSpeed, color: st.color });
+            if (st.missile)
+              burst(s.x + Math.cos(s.angle) * 24, s.y + Math.sin(s.angle) * 24, "#cfc4e8", 8);
           }
         }
       }
@@ -1427,10 +1486,15 @@ if (typeof document !== "undefined") {
     S.enemies = S.enemies.filter(e => e.hp > 0);
 
     for (const p of S.projectiles) {
+      /* Homing: re-aim at a living target each substep; a dead target
+         leaves (tx, ty) at its last known position, where splash
+         projectiles (Cannon, Missile) still explode. homingStep
+         clamps the move to the target point, so no dt -- 16x/64x
+         substeps or beyond -- can tunnel past it. */
       if (p.target && p.target.hp > 0) { p.tx = p.target.x; p.ty = p.target.y; }
-      const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
-      const step = p.speed * dt;
-      if (d <= Math.max(step, 6)) {
+      const next = homingStep(p.x, p.y, p.tx, p.ty, p.speed, dt);
+      p.x = next.x; p.y = next.y;
+      if (next.arrived) {
         p.done = true;
         if (p.stats.cloudRadius) {
           S.clouds = addGasCloud(S.clouds, { x: p.tx, y: p.ty,
@@ -1444,14 +1508,25 @@ if (typeof document !== "undefined") {
             life: p.stats.poolSeconds, maxLife: p.stats.poolSeconds, stats: p.stats });
           burst(p.tx, p.ty, p.color, 10);
         } else if (p.stats.splash) {
-          burst(p.tx, p.ty, p.color, 14);
-          for (const e of [...S.enemies])
-            if (Math.hypot(e.x - p.tx, e.y - p.ty) <= p.stats.splash + e.radius)
-              damage(e, p.stats.damage, p.stats);
+          burst(p.tx, p.ty, p.color, p.stats.missile ? 26 : 14);
+          if (p.stats.missile) S.shake = Math.max(S.shake, 0.12);
+          for (const e of [...S.enemies]) {
+            const dist = Math.hypot(e.x - p.tx, e.y - p.ty);
+            if (dist <= p.stats.splash + e.radius)
+              damage(e, p.stats.missile
+                ? missileSplashDamage(p.stats, dist, e.radius)
+                : p.stats.damage, p.stats);
+          }
         } else if (p.target && p.target.hp > 0) {
           damage(p.target, p.stats.damage, p.stats);
         }
-      } else { p.x += dx / d * step; p.y += dy / d * step; }
+      } else if (p.stats.missile && Math.random() < dt * 36) {
+        /* Smoke trail at a game-time rate, so high speeds don't flood
+           the particle list (same pattern as laser impact sparks). */
+        S.particles.push({ x: p.x, y: p.y, vx: (Math.random() - 0.5) * 24,
+          vy: -14 - Math.random() * 20, life: 0.3 + Math.random() * 0.2,
+          color: "#b9b3c9", r: 2.4 + Math.random() * 2.4 });
+      }
     }
     S.projectiles = S.projectiles.filter(p => !p.done);
     S.enemies = S.enemies.filter(e => e.hp > 0);
@@ -1504,6 +1579,7 @@ if (typeof document !== "undefined") {
     else if (s.type === "flame") { ctx.fillRect(6, -4, 22, 8); ctx.fillRect(24, -6, 6, 12); }
     else if (s.type === "fart") { ctx.fillRect(8, -5, 20, 10); ctx.beginPath(); ctx.arc(30, 0, 7, 0, Math.PI * 2); ctx.fill(); }
     else if (s.type === "laser") { ctx.fillRect(8, -2.5, 20, 5); }
+    else if (s.type === "missile") { ctx.fillRect(2, -9, 28, 18); }
     ctx.rotate(-(s.angle || 0));
     ctx.fillStyle = st.color;
     if (s.type === "farm") {
@@ -1552,6 +1628,15 @@ if (typeof document !== "undefined") {
       ctx.closePath(); ctx.fill();
       ctx.fillStyle = `rgb(255 255 255 / ${0.35 + heat * 0.65})`;
       ctx.beginPath(); ctx.arc(0, 0, 3 + heat * 2.5, 0, Math.PI * 2); ctx.fill();
+    } else if (s.type === "missile") {
+      /* Silo ring with four launch tubes. */
+      ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3d3358";
+      for (const [dx, dy] of [[-6, -6], [6, -6], [-6, 6], [6, 6]]) {
+        ctx.beginPath(); ctx.arc(dx, dy, 4.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "#e6def7";
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
     } else if (s.type === "frost") {
       ctx.beginPath();
       ctx.moveTo(0, -20); ctx.lineTo(13, 0); ctx.lineTo(0, 20); ctx.lineTo(-13, 0);
@@ -1837,6 +1922,23 @@ if (typeof document !== "undefined") {
     }
 
     for (const p of S.projectiles) {
+      if (p.stats.missile) {
+        /* Elongated missile body with a flame tail, aimed at its
+           current target point. */
+        const a = Math.atan2(p.ty - p.y, p.tx - p.x);
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(a);
+        ctx.fillStyle = "#ffb35c";
+        ctx.beginPath();
+        ctx.moveTo(-8, -3); ctx.lineTo(-16 - Math.random() * 6, 0); ctx.lineTo(-8, 3);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#e6def7";
+        ctx.beginPath(); ctx.ellipse(0, 0, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.ellipse(6, 0, 5, 3.4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(-10, -6, 5, 3); ctx.fillRect(-10, 3, 5, 3);
+        ctx.restore();
+        continue;
+      }
       ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(p.x - (p.tx - p.x) * 0.06, p.y - (p.ty - p.y) * 0.06);

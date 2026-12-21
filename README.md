@@ -13,7 +13,7 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 ## How to play
 
-- Pick a station card (or press `1`–`8`), then click any tile off the path
+- Pick a station card (or press `1`–`9`), then click any tile off the path
   to build it. Hovering previews its range.
 - Three **landscapes** — Meadow (the original winding path), Canyon
   (long switchbacks, Egg mid-right), and Highlands (short teeth path,
@@ -36,6 +36,11 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   and ramps from 18 to 54 damage/s over 3 seconds on the same target
   (retargeting restarts the ramp, so it's an anti-brute/boss station,
   weak against swarms; Frost holds its target in range longer).
+  **Missile Launcher** (150, key 9) — the longest range of any station
+  (260) and the heaviest hit (80 damage, 80px splash, half damage at
+  the splash edge), but the slowest fire rate (0.3/s) and slow homing
+  missiles with real travel time; if its target dies mid-flight the
+  missile still splashes at the target's last known position.
 - Click a built station and its upgrade menu pops out beside it on the
   map: upgrade it (up to level 3) or sell it for 70% of what you put
   in. Close the pop-out with its × button, `Esc`, or by clicking

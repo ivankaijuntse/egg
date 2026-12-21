@@ -1090,7 +1090,7 @@ test("laser + fart gun together: hotkeys, carry and save (board #208)", () => {
   /* Fart gun merged first and keeps key 7; laser appended after it is 8;
      keys 1-6 unchanged (station order is the hotkey order). */
   assert.deepEqual(Object.keys(g.STATIONS),
-    ["blaster", "frost", "cannon", "flame", "poison", "farm", "fart", "laser"]);
+    ["blaster", "frost", "cannon", "flame", "poison", "farm", "fart", "laser", "missile"]);
   /* Both placed on Meadow -> switch to Canyon: both carried at level,
      re-placeable free, and switching again loses neither. */
   const state = { landscape: "meadow", running: false, over: false, carried: [],
@@ -1118,4 +1118,105 @@ test("laser + fart gun together: hotkeys, carry and save (board #208)", () => {
   const parsed = g.parseSave(g.serializeSave(saved));
   assert.deepEqual(parsed.stations.map(s => s.type), ["fart", "laser"]);
   assert.deepEqual(parsed.carried, saved.carried);
+});
+
+test("missile launcher: longest range, slow heavy splash, scales to 10 (board #188)", () => {
+  const l1 = g.stationStats("missile", 1), l10 = g.stationStats("missile", 10);
+  const cannon = g.stationStats("cannon", 1);
+  assert.equal(g.STATIONS.missile.cost, 150);
+  assert.deepEqual([l1.range, l1.damage, l1.rate, l1.splash, l1.projectileSpeed],
+    [260, 80, 0.3, 80, 220]);
+  /* Longest range of any station, slowest fire rate of any attacker,
+     heaviest single hit and widest splash -- vs Cannon (172 range,
+     36 dmg, 0.55/s, 64 splash, 110 scrap) it buys coverage and burst
+     at worse sustained damage per scrap (0.16 vs 0.18) and a slower
+     projectile, so travel time and overkill are its costs. */
+  for (const type of Object.keys(g.STATIONS))
+    if (type !== "missile")
+      assert.ok(l1.range > g.stationStats(type, 1).range, type);
+  assert.ok(l1.rate < cannon.rate && l1.damage > cannon.damage);
+  assert.ok(l1.splash > cannon.splash && l1.projectileSpeed < cannon.projectileSpeed);
+  assert.ok(l1.damage * l1.rate / g.STATIONS.missile.cost <
+    cannon.damage * cannon.rate / g.STATIONS.cannon.cost);
+  /* Appended after the laser: hotkeys 1-8 unchanged, missile is 9. */
+  assert.equal(Object.keys(g.STATIONS).indexOf("missile"), 8);
+  /* Generic level scaling to 10, like every station. */
+  assert.equal(l10.damage, 5498);
+  assert.equal(l10.range, 398);
+  assert.equal(l10.splash, 160);
+  assert.ok(l10.rate > l1.rate);
+  assert.equal(g.upgradeCost("missile", 10), null);
+  assert.match(g.nextLevelSummary("missile", 1),
+    /missile 128 dmg · splash 92 \(half at edge\) · range 283 · 0\.34\/s/);
+  assert.equal(g.nextLevelSummary("missile", 10), null);
+  /* Generic globals apply through the shared fields; station-specific
+     ones for other stations do not leak in. */
+  assert.equal(g.stationStats("missile", 1, ["heavyCaliber"]).damage, 112);
+  assert.ok(g.stationStats("missile", 1, ["rapidCycling"]).rate > l1.rate);
+  assert.equal(g.stationStats("missile", 1, ["longBarrels"]).range, 325);
+  assert.equal(g.stationStats("missile", 1, ["clusterShells"]).splash, 140);
+  assert.equal(g.stationStats("missile", 1, ["acceleratedRounds"]).projectileSpeed, 440);
+  assert.equal(g.buildCost("missile", ["efficientAssembly"]), 120);
+  assert.equal(g.stationStats("missile", 1, ["napalm"]).damage, 80);
+  assert.equal(g.stationStats("missile", 1, ["corrosivePools"]).damage, 80);
+  assert.equal(g.stationStats("missile", 1, ["deepFreeze"]).damage, 80);
+});
+
+test("missile homing step clamps; splash falls off to half at edge (board #188)", () => {
+  /* Ordinary substep: moves speed*dt toward the target point. */
+  assert.deepEqual(g.homingStep(0, 0, 100, 0, 220, 0.05),
+    { x: 11, y: 0, arrived: false });
+  /* No tunneling at any dt: a huge step (unsubstepped 128x, a hitch)
+     arrives exactly on the target point, never past it. */
+  assert.deepEqual(g.homingStep(0, 0, 100, 0, 220, 10),
+    { x: 100, y: 0, arrived: true });
+  assert.deepEqual(g.homingStep(0, 0, 30, 40, 440, 5),
+    { x: 30, y: 40, arrived: true });
+  /* Arrival radius: within 6px counts as arrived even at tiny dt. */
+  assert.deepEqual(g.homingStep(0, 0, 5, 0, 220, 0.001),
+    { x: 5, y: 0, arrived: true });
+  /* Diagonal steps travel exactly speed*dt and stay on the line. */
+  const diag = g.homingStep(0, 0, 300, 400, 220, 0.05);
+  assert.equal(diag.arrived, false);
+  assert.ok(Math.abs(Math.hypot(diag.x, diag.y) - 11) < 1e-9);
+  /* Splash falloff: full at center, 3/4 halfway, half at the edge
+     (splash + enemy radius), zero outside. */
+  const st = g.stationStats("missile", 1);
+  assert.equal(g.missileSplashDamage(st, 0), 80);
+  assert.equal(g.missileSplashDamage(st, 40), 60);
+  assert.equal(g.missileSplashDamage(st, 80), 40);
+  assert.equal(g.missileSplashDamage(st, 81), 0);
+  assert.equal(g.missileSplashDamage(st, 96, 16), 40);
+  assert.equal(g.missileSplashDamage(st, 97, 16), 0);
+  assert.equal(g.missileSplashDamage(g.stationStats("blaster", 1), 0), 0);
+});
+
+test("missile saves round-trip placed + carried; old saves load (board #188)", () => {
+  const state = { scrap: 70, lives: 20, wave: 7, score: 123, upgrades: [],
+    landscape: "meadow",
+    stations: [{ type: "missile", col: 0, row: 0, level: 10, invested: 1 }],
+    carried: [{ type: "missile", level: 3, invested: 1 }] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.equal(parsed.stations[0].type, "missile");
+  assert.equal(parsed.stations[0].level, 10);
+  assert.equal(parsed.stations[0].invested, g.investedFor("missile", 10)); // derived
+  assert.deepEqual(parsed.carried,
+    [{ type: "missile", level: 3, invested: g.investedFor("missile", 3) }]);
+  /* Carries across a landscape switch and re-places free at its level. */
+  const next = g.switchLandscape({ landscape: "meadow", running: false,
+    over: false, carried: [],
+    stations: [{ type: "missile", col: 0, row: 0, level: 5,
+                 invested: g.investedFor("missile", 5) }] }, "canyon");
+  assert.deepEqual(next.carried.map(s => `${s.type}:${s.level}`), ["missile:5"]);
+  assert.equal(g.takeCarried(next.carried, "missile", 5).station.type, "missile");
+  /* A save from before the missile existed loads unchanged, and
+     prototype/near-miss types are still rejected. */
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 20, wave: 3, score: 5,
+    stations: [{ type: "cannon", col: 0, row: 0, level: 3, invested: 999 }] });
+  assert.equal(g.parseSave(old).stations[0].type, "cannon");
+  const bad = (type) => g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 20,
+    wave: 0, score: 0, stations: [{ type, col: 0, row: 0, level: 1 }] }));
+  assert.equal(bad("constructor"), null);
+  assert.equal(bad("missile "), null);
+  assert.equal(bad("missiles"), null);
 });
