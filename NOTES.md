@@ -244,3 +244,22 @@ why — other agents and accounts start cold from this repo.
   tokens. It runs `node --test` on PRs and pushes to `main`, plus
   `node scripts/policy-check.js` on PRs. This supersedes the
   "pending owner push" note in the CI section above.
+
+- 2026-12-20: Ten one-time global upgrades added (board #168, owner
+  dispatch "10 upgrades" alongside faster difficulty scaling).
+  `UPGRADES` catalog in `game.js` (Heavy Caliber 150, Rapid Cycling
+  180, Long Barrels 140, Deep Freeze 120, Cluster Shells 160, Napalm
+  Mix 150, Corrosive Pools 150, Golden Harvest 170, Bounty Board 160,
+  Shell Mending 200), bought from the sidebar Upgrades list and owned
+  for the rest of the run. Effects apply through the pure helpers:
+  `stationStats(type, level, upgrades)` (cache key includes the owned
+  set; no-upgrade stats unchanged), `farmIncome(stations, upgrades)`,
+  `killReward(reward, upgrades)`, `waveClearRepair(lives, upgrades)`
+  (repairs 1 HP on wave clear, capped at 20). Save format gained an
+  additive optional `upgrades` array: pre-upgrade saves load with none
+  owned; when present it must be duplicate-free known ids
+  (`Object.hasOwn`, prototype keys rejected). Tests cover all ten
+  effects, composition, old-save loading and adversarial upgrade
+  lists; `node --test` 27/27. (Appended at EOF per the shared-file
+  lane; reference sections above describe station stats without
+  upgrades, which remain the no-upgrade baseline.)

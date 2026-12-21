@@ -45,7 +45,7 @@ aside h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing
 .stats div { background: var(--panel-2); border-radius: 10px; padding: 8px 2px; }
 .stats span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .stats strong { font-size: 20px; }
-#stations { display: grid; gap: 8px; }
+#stations, #upgrades { display: grid; gap: 8px; }
 .station {
   display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center;
   text-align: left; width: 100%;
@@ -53,7 +53,7 @@ aside h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing
 .station .icon { font-size: 24px; text-align: center; }
 .station small { display: block; color: var(--muted); }
 .station .cost { color: var(--accent); font-weight: 700; white-space: nowrap; }
-.station[aria-pressed="true"], #auto-wave[aria-pressed="true"] { border-color: var(--accent); background: #37402c; }
+.station[aria-pressed="true"], .upgrade-card[aria-pressed="true"], #auto-wave[aria-pressed="true"] { border-color: var(--accent); background: #37402c; }
 .station:disabled { opacity: .45; }
 button {
   font: inherit; color: var(--text); background: var(--panel-2);
