@@ -117,6 +117,17 @@ const STATIONS = {
              projectileSpeed: 260, color: "#a8d94e", cloudRadius: 78, cloudSeconds: 3.5,
              gasDps: 6, slowFactor: 0.40, slowSeconds: 0.6,
              blurb: "Blasts stinky gas clouds that slow + choke invaders" },
+  /* Laser Gun (board #187): continuous beam, no projectile. It locks
+     onto one invader and its damage ramps from beamDps to
+     beamDps x rampMax over rampSeconds of unbroken lock, resetting
+     whenever it retargets -- an anti-tank/boss station that is weak
+     against swarms, where every kill restarts the ramp. Appended last
+     so the existing stations keep hotkeys 1-7 (fart gun merged first
+     and took 7); the laser is 8. */
+  laser:   { name: "Laser Gun", icon: "🔦", cost: 120, range: 155, damage: 0, rate: 0,
+             projectileSpeed: 0, color: "#ff4d6d", beamDps: 18,
+             rampMax: 3, rampSeconds: 3,
+             blurb: "Continuous beam that ramps up on one target" },
 };
 
 const ENEMIES = {
@@ -286,7 +297,7 @@ function canPlaceTile(col, row, occupied, landscapeId = DEFAULT_LANDSCAPE) {
     !land.pathTiles.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
 }
 
-/* Only 6 types x 10 levels exist, and callers treat stats as read-only
+/* Only 8 types x 10 levels exist, and callers treat stats as read-only
    (projectiles/pools hold references), so memoize one frozen object
    per type+level instead of allocating per station per substep/frame.
    Level scaling (board #181, buffed board #191): damage/burn/poison
@@ -342,6 +353,13 @@ function stationStats(type, level, upgrades) {
     cloudSeconds: b.cloudSeconds ? +(b.cloudSeconds * (1 + 0.25 * early + 0.14 * late)).toFixed(2) : 0,
     gasDps: b.gasDps ? Math.round(b.gasDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
     income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 2 : 1)) : 0,
+    /* Laser beam: damage scales per level and with Heavy Caliber like
+       the burn/poison DoTs; Rapid Cycling shortens the ramp (the beam
+       has no fire rate to raise); range uses the generic scaling and
+       Long Barrels above. Ramp height/time are otherwise level-flat. */
+    beamDps: b.beamDps ? Math.round(b.beamDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
+    rampMax: b.rampMax || 0,
+    rampSeconds: b.rampSeconds ? +(b.rampSeconds / (has("rapidCycling") ? 1.35 : 1)).toFixed(3) : 0,
   });
   stationStatsCache.set(key, stats);
   return stats;
@@ -380,6 +398,8 @@ function nextLevelSummary(type, level, upgrades) {
     return `poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`;
   if (st.gasDps)
     return `gas ${st.gasDps}/s · cloud ${st.cloudRadius}px for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`;
+  if (st.beamDps)
+    return `beam ${st.beamDps}→${st.beamDps * st.rampMax} dmg/s over ${st.rampSeconds}s lock · range ${st.range}`;
   return `damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
     (st.splash ? ` · splash ${st.splash}` : "") +
     (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -401,6 +421,44 @@ function pickTarget(enemies, x, y, range) {
         (!target || e.dist > target.dist)) target = e;
   }
   return target;
+}
+
+/* Laser targeting is a sticky lock, unlike "first" targeting for the
+   projectile stations: the beam stays on its current invader while it
+   lives and stays in range -- even if a slowed lock is overtaken, so
+   Frost synergy extends the ramp instead of stealing it -- and only
+   retargets (to the usual "first" invader) when the lock dies or
+   leaves range. Retargeting resets the ramp; that reset is the cost
+   that balances the beam against swarms. */
+function laserTarget(current, enemies, x, y, range) {
+  if (current && current.hp > 0 &&
+      Math.hypot(current.x - x, current.y - y) <= range + current.radius)
+    return current;
+  return pickTarget(enemies, x, y, range);
+}
+/* Instantaneous beam damage per second after lockSeconds of unbroken
+   lock: linear from beamDps to beamDps x rampMax over rampSeconds,
+   then flat. */
+function laserBeamDps(stats, lockSeconds) {
+  if (!stats.beamDps) return 0;
+  const t = Math.max(0, lockSeconds);
+  const frac = stats.rampSeconds > 0 ? Math.min(1, t / stats.rampSeconds) : 1;
+  return stats.beamDps * (1 + (stats.rampMax - 1) * frac);
+}
+/* Exact beam damage dealt over dt starting at lockSeconds into the
+   lock: the integral of laserBeamDps, so splitting the same lock into
+   0.05s substeps (64x) or 1/60s frames deals identical damage -- DPS
+   never depends on frame rate or game speed. */
+function laserBeamDamage(stats, lockSeconds, dt) {
+  if (!stats.beamDps || !(dt > 0)) return 0;
+  const area = t => { /* integral of the ramp multiplier from 0 to t */
+    const r = stats.rampSeconds, m = stats.rampMax;
+    if (!(r > 0)) return m * t;
+    return t <= r ? t + (m - 1) * t * t / (2 * r)
+                  : r * (1 + m) / 2 + m * (t - r);
+  };
+  const t0 = Math.max(0, lockSeconds);
+  return stats.beamDps * (area(t0 + dt) - area(t0));
 }
 
 /* Advance a repeating timer (station cooldown, spawn interval) by dt.
@@ -739,7 +797,7 @@ if (typeof module !== "undefined") {
     switchLandscape, carriedGroups, takeCarried,
     hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage,
     DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
@@ -1021,6 +1079,8 @@ if (typeof document !== "undefined") {
           ? `Poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`
           : st.gasDps
             ? `Gas ${st.gasDps}/s in a ${st.cloudRadius}px cloud for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`
+          : st.beamDps
+          ? `Beam ${st.beamDps}→${st.beamDps * st.rampMax} dmg/s over ${st.rampSeconds}s lock · range ${st.range}`
           : `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
             (st.splash ? ` · splash ${st.splash}` : "") +
             (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -1276,6 +1336,30 @@ if (typeof document !== "undefined") {
     for (const s of S.stations) {
       const st = stationStats(s.type, s.level, S.upgrades);
       if (st.income) continue; /* farms don't attack; they pay on wave clear */
+      if (st.beamDps) {
+        /* Laser: continuous beam on a sticky lock. Damage is the exact
+           ramp integral over this substep (no projectile, no cooldown
+           tick), so 1x and 64x deal the same DPS; retargeting to a new
+           invader resets the lock and the ramp with it. The lock is
+           runtime-only state -- saves store type/tile/level, so a
+           restored laser simply acquires a fresh lock. */
+        const lock = laserTarget(s.beamTarget, S.enemies, s.x, s.y, st.range);
+        if (lock !== s.beamTarget) s.lockSeconds = 0;
+        s.beamTarget = lock;
+        if (lock) {
+          s.angle = Math.atan2(lock.y - s.y, lock.x - s.x);
+          damage(lock, laserBeamDamage(st, s.lockSeconds || 0, dt));
+          s.lockSeconds = (s.lockSeconds || 0) + dt;
+          /* Impact sparks at a game-time rate, so high speeds don't
+             flood the particle list. */
+          if (Math.random() < dt * 24)
+            S.particles.push({ x: lock.x + (Math.random() - 0.5) * lock.radius,
+              y: lock.y + (Math.random() - 0.5) * lock.radius,
+              vx: (Math.random() - 0.5) * 90, vy: -30 - Math.random() * 60,
+              life: 0.22 + Math.random() * 0.15, color: st.color, r: 1.6 + Math.random() * 1.8 });
+        }
+        continue;
+      }
       const target = pickTarget(S.enemies, s.x, s.y, st.range);
       const tick = tickTimer(s.cooldown, dt, 1 / st.rate, !!target);
       s.cooldown = tick.timer;
@@ -1394,6 +1478,7 @@ if (typeof document !== "undefined") {
     else if (s.type === "blaster") { ctx.fillRect(8, -3, 24, 6); }
     else if (s.type === "flame") { ctx.fillRect(6, -4, 22, 8); ctx.fillRect(24, -6, 6, 12); }
     else if (s.type === "fart") { ctx.fillRect(8, -5, 20, 10); ctx.beginPath(); ctx.arc(30, 0, 7, 0, Math.PI * 2); ctx.fill(); }
+    else if (s.type === "laser") { ctx.fillRect(8, -2.5, 20, 5); }
     ctx.rotate(-(s.angle || 0));
     ctx.fillStyle = st.color;
     if (s.type === "farm") {
@@ -1431,6 +1516,17 @@ if (typeof document !== "undefined") {
       }
       ctx.fillStyle = "rgb(255 255 255 / .55)";
       ctx.beginPath(); ctx.arc(-5, -5, 3, 0, Math.PI * 2); ctx.fill();
+    } else if (s.type === "laser") {
+      /* Focusing crystal in a ring; brightens with the ramp while locked. */
+      ctx.strokeStyle = st.color; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.stroke();
+      const heat = s.beamTarget && s.beamTarget.hp > 0
+        ? Math.min(1, (s.lockSeconds || 0) / (st.rampSeconds || 1)) : 0;
+      ctx.beginPath();
+      ctx.moveTo(0, -11); ctx.lineTo(8, 0); ctx.lineTo(0, 11); ctx.lineTo(-8, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = `rgb(255 255 255 / ${0.35 + heat * 0.65})`;
+      ctx.beginPath(); ctx.arc(0, 0, 3 + heat * 2.5, 0, Math.PI * 2); ctx.fill();
     } else if (s.type === "frost") {
       ctx.beginPath();
       ctx.moveTo(0, -20); ctx.lineTo(13, 0); ctx.lineTo(0, 20); ctx.lineTo(-13, 0);
@@ -1690,6 +1786,29 @@ if (typeof document !== "undefined") {
       ctx.fillStyle = "rgb(255 255 255 / .18)"; ctx.fillRect(bx, by + 14, bw, 10);
       ctx.fillStyle = boss.kind === "bigboss" ? "#ff5a5a" : "#ffc857";
       ctx.fillRect(bx, by + 14, bw * Math.max(0, boss.hp / boss.maxHp), 10);
+    }
+
+    /* Laser beams: a wide translucent glow under a bright core, both
+       thickening as the ramp builds, with an impact flare on the lock.
+       Drawn over the invaders so the beam reads at any speed. */
+    if (!S.over) for (const s of S.stations) {
+      const t = s.beamTarget;
+      if (s.type !== "laser" || !t || t.hp <= 0) continue;
+      const st = stationStats(s.type, s.level, S.upgrades);
+      const heat = Math.min(1, (s.lockSeconds || 0) / (st.rampSeconds || 1));
+      const flicker = 0.85 + Math.sin(S.time * 40 + s.x) * 0.15;
+      const mx = s.x + Math.cos(s.angle) * 24, my = s.y + Math.sin(s.angle) * 24;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = `rgb(255 77 109 / ${0.22 + heat * 0.25})`;
+      ctx.lineWidth = (5 + heat * 7) * flicker;
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(t.x, t.y); ctx.stroke();
+      ctx.strokeStyle = `rgb(255 220 230 / ${0.75 + heat * 0.25})`;
+      ctx.lineWidth = (1.6 + heat * 2.2) * flicker;
+      ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(t.x, t.y); ctx.stroke();
+      ctx.fillStyle = `rgb(255 120 150 / ${0.35 + heat * 0.4})`;
+      ctx.beginPath(); ctx.arc(t.x, t.y, (6 + heat * 8) * flicker, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgb(255 255 255 / .9)";
+      ctx.beginPath(); ctx.arc(t.x, t.y, 2.5 + heat * 2, 0, Math.PI * 2); ctx.fill();
     }
 
     for (const p of S.projectiles) {
