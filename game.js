@@ -105,7 +105,7 @@ const STATIONS = {
              blurb: "Drops poison puddles on the path" },
   farm:    { name: "Scrap Farm", icon: "🌾", cost: 100, range: 0, damage: 0, rate: 0,
              projectileSpeed: 0, color: "#d9b45b", income: 20,
-             blurb: "Pays scrap after each cleared wave" },
+             blurb: "+20% of wave kill scrap after each cleared wave" },
   /* Fart Gun (board #189), appended after the farm so the existing
      stations keep hotkeys 1-6; the fart gun is 7. It lobs a puff that
      bursts into a lingering gas cloud: wider than a poison puddle
@@ -188,9 +188,9 @@ const ENEMIES = {
    stationStats with no special-casing. Economy rule: Bounty Board
    multiplies kill rewards actually paid, Golden Harvest multiplies
    only the flat farm income stat -- neither multiplies the other's
-   payout, and a future %-of-wave-earnings farm bonus must be computed
-   from kill rewards actually paid (post-Bounty) without Golden
-   Harvest applied to it, so no bonus is counted twice. */
+   payout, and the %-of-wave-earnings farm bonus (board #190) is
+   computed from kill rewards actually paid (post-Bounty) without
+   Golden Harvest applied to it, so no bonus is counted twice. */
 const UPGRADES = {
   heavyCaliber:  { name: "Heavy Caliber", icon: "🎯", cost: 150,
                    blurb: "All stations deal +40% damage" },
@@ -207,7 +207,7 @@ const UPGRADES = {
   corrosivePools:{ name: "Corrosive Pools", icon: "🧪", cost: 150,
                    blurb: "Poison deals double damage, puddles 50% wider and longer" },
   goldenHarvest: { name: "Golden Harvest", icon: "🌻", cost: 170,
-                   blurb: "Scrap Farms pay double each wave" },
+                   blurb: "Scrap Farm flat payout doubles each wave" },
   bountyBoard:   { name: "Bounty Board", icon: "📜", cost: 160,
                    blurb: "Kill rewards pay +40% scrap" },
   shellMending:  { name: "Shell Mending", icon: "🩹", cost: 180,
@@ -218,7 +218,7 @@ const UPGRADES = {
      Heavy Caliber instead of a trap pick. Economy rule extended:
      Scrap Bank interest is on scrap held when the wave clears,
      before the wave bonus and farm payout land, so neither the
-     bonus nor farm income (incl. a future %-of-earnings farm bonus,
+     bonus nor farm income (incl. the %-of-earnings farm bonus,
      board #190) earns interest the wave it is paid, and Bounty
      Board / Golden Harvest still never multiply each other or the
      interest. Efficient Assembly + Salvage Crews cannot mint scrap:
@@ -351,7 +351,7 @@ function canPlaceTile(col, row, occupied, landscapeId = DEFAULT_LANDSCAPE) {
    +14%) so a level-10 station does not cover the whole map or slow
    forever. Farm income scaling is unchanged (its steps already had
    the shortest payback; Golden Harvest doubling is its buff, and
-   farm payout itself is board #190's area). Upgrade costs are
+   farm %-of-earnings bonus is board #190, below). Upgrade costs are
    unchanged, so derived invested/sell
    values and old saves are untouched; every step buys noticeably
    more than it did before #191, before counting the saved tile. */
@@ -418,6 +418,25 @@ function farmIncome(stations, upgrades) {
   return stations.reduce((sum, s) => sum + stationStats(s.type, s.level, upgrades).income, 0);
 }
 
+/* Farm wave bonus (board #190): each placed farm also pays 20% of
+   the scrap earned from kills during the wave, on top of its flat
+   income, when the wave clears. "Earned" is kill rewards actually
+   paid that wave (post-Bounty Board, tracked as S.waveKillScrap in
+   damage()); the wave-clear bonus, Scrap Bank interest, sell
+   refunds and the farm payout itself never count, so there is no
+   recursion. Stacking is additive per farm (2 farms = 40% of wave
+   kill scrap), rounded down per farm so floaters sum to the total
+   and no fractional scrap leaks. The 20% is level-flat -- farm
+   levels and Golden Harvest scale only the flat income stat, per
+   the economy rule at UPGRADES. Carried (unplaced) farms are not
+   in `stations`, so they earn neither part. */
+const FARM_WAVE_BONUS_RATE = 0.2;
+function farmWaveBonus(stations, waveKillScrap) {
+  if (!(waveKillScrap > 0)) return 0;
+  const farms = stations.filter(s => STATIONS[s.type] && STATIONS[s.type].income).length;
+  return farms * Math.floor(waveKillScrap * FARM_WAVE_BONUS_RATE);
+}
+
 /* Is a point inside a flamethrower cone? Angle is the aim direction,
    cone is the full spread in radians. */
 function inFlameCone(sx, sy, angle, ex, ey, range, cone) {
@@ -440,7 +459,7 @@ function upgradeCost(type, level, upgrades) {
 function nextLevelSummary(type, level, upgrades) {
   if (level >= MAX_LEVEL) return null;
   const st = stationStats(type, level + 1, upgrades);
-  if (st.income) return `pays +${st.income} scrap/wave`;
+  if (st.income) return `pays +${st.income} scrap/wave + 20% of wave kill scrap`;
   if (st.poisonDps)
     return `poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`;
   if (st.gasDps)
@@ -906,7 +925,7 @@ if (typeof module !== "undefined") {
     switchLandscape, carriedGroups, takeCarried,
     hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage, armoredDamage,
     DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, homingStep, missileSplashDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
+    canPlaceTile, stationStats, farmIncome, FARM_WAVE_BONUS_RATE, farmWaveBonus, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, homingStep, missileSplashDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
@@ -982,7 +1001,7 @@ if (typeof document !== "undefined") {
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
       over: false, landscape: DEFAULT_LANDSCAPE, stations: [], carried: [],
       enemies: [], projectiles: [], pools: [], clouds: [], particles: [],
-      floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
+      floaters: [], queue: [], waveKillScrap: 0, spawnTimer: 0, interval: 1, buildType: "blaster",
       hover: null, selected: null, carryPick: null, time: 0, shake: 0, upgrades: [] };
     if (saved) {
       S.scrap = saved.scrap; S.lives = saved.lives;
@@ -1183,7 +1202,7 @@ if (typeof document !== "undefined") {
       els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}` +
         (sel.level >= MAX_LEVEL ? " (MAX)" : ` / ${MAX_LEVEL}`);
       els.selInfo.textContent = st.income
-        ? `Pays +${st.income} scrap after each cleared wave · no attack`
+        ? `Pays +${st.income} scrap + 20% of wave kill scrap after each cleared wave · no attack`
         : st.poisonDps
           ? `Poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`
           : st.gasDps
@@ -1308,6 +1327,7 @@ if (typeof document !== "undefined") {
     S.wave++;
     const spec = waveSpec(S.wave);
     S.queue = [...spec.kinds]; S.interval = spec.interval; S.spawnTimer = 0;
+    S.waveKillScrap = 0; /* farm bonus base: this wave's kill scrap only */
     S.running = true; S.paused = false;
     setStatus(`Wave ${S.wave}: ${spec.kinds.length} invaders incoming` +
       (spec.boss === "bigboss" ? " — ⚠️ BIG BOSS at the rear! It shrugs off frost and costs 10 Egg HP."
@@ -1376,6 +1396,7 @@ if (typeof document !== "undefined") {
     if (enemy.hp <= 0) {
       const reward = killReward(enemy.reward, S.upgrades);
       S.scrap += reward;
+      S.waveKillScrap += reward; /* post-Bounty, as paid (board #190) */
       S.score += reward * 10 + S.wave;
       burst(enemy.x, enemy.y, enemy.color,
         enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : enemy.kind === "bulwark" ? 18 : 12);
@@ -1574,10 +1595,16 @@ if (typeof document !== "undefined") {
       const bonus = waveBonus(S.wave);
       /* One income lookup per station, reused for the floater and total. */
       let farmPay = 0;
+      const farmBonus = farmWaveBonus(S.stations, S.waveKillScrap);
+      const farmShare = Math.floor(S.waveKillScrap * FARM_WAVE_BONUS_RATE);
       for (const s of S.stations) {
         const income = stationStats(s.type, s.level, S.upgrades).income;
-        if (income) { farmPay += income; floater(s.x, s.y - 26, "+" + income, "#d9b45b"); }
+        if (income) {
+          farmPay += income + farmShare;
+          floater(s.x, s.y - 26, "+" + (income + farmShare), "#d9b45b");
+        }
       }
+      S.waveKillScrap = 0;
       /* Interest on scrap held at the clear, before bonus/farm land. */
       const interest = interestPayout(S.scrap, S.upgrades);
       S.scrap += bonus + farmPay + interest;
@@ -1586,7 +1613,8 @@ if (typeof document !== "undefined") {
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
       saveGame();
       setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
-        (farmPay ? ` +${farmPay} from farms` : "") +
+        (farmPay ? ` +${farmPay} from farms` +
+          (farmBonus ? ` (incl. +${farmBonus} wave bonus)` : "") : "") +
         (interest ? ` +${interest} interest` : "") +
         (repaired ? ` Egg repaired +${repaired} HP.` : "") + ` ` +
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
