@@ -155,6 +155,16 @@ const ENEMIES = {
   grunt:  { hp: 34, speed: 52, reward: 7, leak: 1, radius: 16, color: "#9bc53d" },
   runner: { hp: 20, speed: 96, reward: 6, leak: 1, radius: 13, color: "#e7c46f" },
   brute:  { hp: 240, speed: 32, reward: 20, leak: 3, radius: 22, color: "#c65d8f" },
+  /* Bulwark (board #184): armor-plated. Its flat armor (scaled in
+     enemyStats) shaves every discrete direct hit -- projectile, splash
+     and cone ticks -- so chip damage (Blaster/Frost/Flamethrower
+     direct) barely scratches it, while heavy hits (Cannon, Missile)
+     punch through and damage over time, the laser beam, gas and the
+     Static Discharge arc bypass armor entirely (see armoredDamage).
+     That is the decision it forces: heavy/DoT/beam coverage, not
+     more cheap fast shots. Slow still applies in full. */
+  bulwark:{ hp: 100, speed: 38, reward: 15, leak: 2, radius: 20, color: "#5b8dd9",
+            armor: 4, name: "Bulwark" },
   boss:   { hp: 950, speed: 27, reward: 140, leak: 5, radius: 27, color: "#b03a5b",
             slowResist: 0.55, boss: true, label: "BOSS" },
   bigboss:{ hp: 12000, speed: 21, reward: 550, leak: 10, radius: 36, color: "#7a1f3d",
@@ -273,6 +283,17 @@ function modifiedDamage(amount, enemy, upgrades, opts = {}) {
   if (hasUpgrade(upgrades, "luckyShells") && opts.direct &&
       (opts.roll === undefined ? 1 : opts.roll) < 0.25) mult *= 3;
   return amount * mult;
+}
+/* Bulwark armor (board #184): a discrete direct hit loses `armor`
+   damage, to a minimum of 1 (never more than the hit itself), after
+   modifiedDamage -- so crits and the other #194 multipliers help
+   punch through. Non-direct damage bypasses armor entirely: burn /
+   poison ticks, gas, the continuous laser beam (its per-substep
+   ticks are not discrete hits) and the flat discharge arc. Kinds
+   without armor are untouched. */
+function armoredDamage(amount, enemy, direct) {
+  if (!direct || !(amount > 0) || !(enemy && enemy.armor > 0)) return amount;
+  return Math.max(Math.min(1, amount), amount - enemy.armor);
 }
 /* Static Discharge: a dying invader arcs this much damage to the
    nearest other living invader within DISCHARGE_RANGE. The arc is
@@ -617,6 +638,10 @@ function enemyStats(kind, wave) {
   }
   return {
     ...b, kind,
+    /* Armor grows with the square root of the HP scale: fast enough
+       that un-upgraded chip stations stay blunted, slow enough that
+       leveled heavy hits (damage x1.6/level) outgrow it. */
+    ...(b.armor ? { armor: Math.round(b.armor * Math.sqrt(hpScale)) } : {}),
     hp,
     speed: b.boss ? b.speed
       : Math.round(b.speed * (1 + Math.min(0.85, (wave - 1) * 0.03))),
@@ -633,7 +658,10 @@ function bossKindForWave(wave) {
 }
 
 /* Deterministic wave composition: grunts, runners from wave 2,
-   a brute every eighth invader from wave 3, and a boss (big boss
+   a brute every eighth invader from wave 3, an armored bulwark every
+   sixteenth from wave 6 (offset 5, so it never collides with the
+   brute slots; it replaces the runner that slot would have been),
+   and a boss (big boss
    every 25th wave) bringing up the rear on boss waves. Endless.
    Every wave carries a flat +10 regular invaders over the base
    curve (board #180; the cap rises 70 -> 80 with it, so late waves
@@ -648,6 +676,7 @@ function waveSpec(wave) {
   const kinds = [];
   for (let i = 0; i < count; i++) {
     if (wave >= 3 && i % 8 === 7) kinds.push("brute");
+    else if (wave >= 6 && i % 16 === 5) kinds.push("bulwark");
     else if (wave >= 2 && i % 3 === 2) kinds.push("runner");
     else kinds.push("grunt");
   }
@@ -875,7 +904,7 @@ if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
     LANDSCAPES, DEFAULT_LANDSCAPE, getLandscape, pathLengthFor,
     switchLandscape, carriedGroups, takeCarried,
-    hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage,
+    hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage, armoredDamage,
     DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, homingStep, missileSplashDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
@@ -1284,7 +1313,8 @@ if (typeof document !== "undefined") {
       (spec.boss === "bigboss" ? " — ⚠️ BIG BOSS at the rear! It shrugs off frost and costs 10 Egg HP."
         : spec.boss === "boss" ? " — ⚠️ BOSS at the rear! It resists frost and costs 5 Egg HP."
         : S.wave === 2 ? " — runners are fast."
-        : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : ".") +
+        : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP."
+        : S.wave === 6 ? " — bulwarks are armored: chip shots barely scratch them, bring heavy hits, burn, poison or the beam." : ".") +
       (S.carried.length ? ` ${S.carried.length} carried station${S.carried.length === 1 ? " is" : "s are"} still unplaced — they stay carried, place them any time.` : ""));
     syncUI();
   }
@@ -1335,17 +1365,20 @@ if (typeof document !== "undefined") {
     if (enemy.hp <= 0) return;
     /* Direct hits (a station stats source with damage) can crit;
        DoT ticks and the discharge arc cannot. The arc is flat. */
+    const direct = opts.direct !== undefined ? opts.direct
+      : !!source && amount > 0;
     enemy.hp -= opts.discharge ? amount
-      : modifiedDamage(amount, enemy, S.upgrades,
-          { direct: opts.direct !== undefined ? opts.direct
-              : !!source && amount > 0, roll: Math.random() });
+      : armoredDamage(
+          modifiedDamage(amount, enemy, S.upgrades,
+            { direct, roll: Math.random() }),
+          enemy, direct);
     applyEffect(enemy, source);
     if (enemy.hp <= 0) {
       const reward = killReward(enemy.reward, S.upgrades);
       S.scrap += reward;
       S.score += reward * 10 + S.wave;
       burst(enemy.x, enemy.y, enemy.color,
-        enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : 12);
+        enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : enemy.kind === "bulwark" ? 18 : 12);
       if (enemy.boss) S.shake = Math.max(S.shake, 0.3);
       floater(enemy.x, enemy.y - 18, "+" + reward, "#ffc857");
       const arc = opts.discharge ? 0 : dischargeDamage(enemy, S.upgrades);
@@ -1828,6 +1861,24 @@ if (typeof document !== "undefined") {
       ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.15, e.radius * 0.9, 0, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "rgb(0 0 0 / .22)";
       ctx.beginPath(); ctx.ellipse(-e.radius * 0.25, 0, e.radius * 0.55, e.radius * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+      if (e.kind === "bulwark") {
+        /* Riveted steel shell over the front half, so armor reads at
+           a glance next to the plain grunt/runner bodies. */
+        ctx.fillStyle = "#8fa8c8";
+        ctx.beginPath();
+        ctx.ellipse(e.radius * 0.35, 0, e.radius * 0.85, e.radius * 0.95, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "#3d5a80"; ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(e.radius * 0.35, 0, e.radius * 0.85, e.radius * 0.95, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.stroke();
+        ctx.fillStyle = "#3d5a80";
+        for (const dy of [-0.62, 0, 0.62]) {
+          ctx.beginPath();
+          ctx.arc(e.radius * 0.95, dy * e.radius, e.radius * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       if (e.kind === "brute" || e.boss) {
         ctx.fillStyle = "#5e2a45";
         const spike = e.radius * 0.45;

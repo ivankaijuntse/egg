@@ -137,3 +137,11 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > and late-game waves carry roughly 30% more total HP than before,
 > while wave 1 and the first boss are unchanged. Kill rewards did
 > not rise to match -- expect a tighter scrap economy.
+
+> Update (2026-12-20, board #184): a new invader, the **Bulwark**
+> (wave 6+, about 1 in 16 regulars) — steel-blue with a riveted
+> shell. Its armor shaves every direct hit (minimum 1 damage), so
+> cheap fast shots barely scratch it; heavy hits punch through, and
+> burning, poison, gas and the laser beam ignore armor entirely.
+> It costs 2 Egg HP if it gets through. Frost still slows it in
+> full.

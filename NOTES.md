@@ -795,3 +795,38 @@ why — other agents and accounts start cold from this repo.
   cap from wave 35). Verified: `node --test` 49/49, difficulty
   test rewritten to pin the new HP/speed/boss/total-wave-HP
   numbers and unchanged rewards.
+- 2026-12-20: New invader type, the **Bulwark** (board #184, owner
+  dispatch "Different invader type"; base adcdd9c, after #180 +10
+  invaders, #218 harder scaling and #188 Missile Launcher merged).
+  Mechanic: flat **armor** against discrete direct hits, chosen
+  because it changes station choices rather than just adding HP --
+  chip damage (Blaster/Frost/Flamethrower direct ticks) is blunted
+  to a minimum of 1, heavy hits (Cannon, Missile) punch through,
+  and burn/poison/gas ticks, the continuous laser beam and the
+  Static Discharge arc bypass armor entirely. Armor applies after
+  `modifiedDamage`, so crits/multipliers help punch through; slow
+  applies in full (no `slowResist`) and `applyEffect`'s
+  stronger-wins rule is untouched. Implementation: `bulwark` in
+  `ENEMIES` (base hp 100, speed 38, reward 15, leak 2, radius 20,
+  steel-blue with a riveted shell plate drawn over its front half),
+  pure `armoredDamage(amount, enemy, direct)` exported and applied
+  in the one `damage()` path (direct = projectile/splash/cone hits,
+  missile splash included; DoT/beam/gas/discharge are non-direct
+  there), armor scaled in `enemyStats` as `round(4 * sqrt(hpScale))`
+  -- 7 at wave 6, 9 at wave 10, 18 at wave 20, 48 at wave 50 -- so
+  un-upgraded chip stations stay blunted while leveled heavy hits
+  (damage x1.6/level) outgrow it. Wave mix: from wave 6, every 16th
+  regular at offset 5 (never collides with brute slots; replaces
+  that slot's runner) -- 2 bulwarks on waves 6/10, 4 on wave 20, 5
+  on wave 50 (~6% of regulars); wave counts, spawn interval and
+  boss count/HP unchanged. Balance: bulwark HP 273 at wave 6 (grunt
+  93, brute 654); total wave HP +6-8% where they appear (w10
+  11006->11718, w20 69176->74830, w30 226488->243471, w50
+  673754->725448, pins updated in the #218 test), partly offset by
+  reward 15+ vs the replaced runner's 6+. Wave-6 start message and
+  index.html help name the counterplay. Save format untouched
+  (enemies are not saved; old saves load). Verified: `node --test`
+  on the rebased head (count in PR), new test pins
+  introduction/mix/stats/armor math/crit-through-armor/slow.
+  Headless-Chrome screenshot was blocked by local policy, so the
+  shell sprite is code-reviewed but not visually verified.
