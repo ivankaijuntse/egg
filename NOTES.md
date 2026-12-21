@@ -18,8 +18,10 @@ why — other agents and accounts start cold from this repo.
 - `style.css` — dark theme, grid layout (board + 300px sidebar, stacks
   under 900px).
 - `game.js` — everything else, in two halves:
-  - Pure helpers (exported for Node tests): constants, `WAYPOINTS`/`PATH_PTS` (pixel-space, hoisted),
-    `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
+  - Pure helpers (exported for Node tests): constants, `LANDSCAPES`/`getLandscape`
+    (per-landscape waypoints/path tiles/segments, built once; `PATH_PTS`/`PATH_TILES`/
+    `PATH_LENGTH` are the default Meadow aliases), `STATIONS`, `ENEMIES`,
+    `canPlaceTile(col,row,occupied,landscapeId)`, `switchLandscape`/`carriedGroups`/`takeCarried`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
     `sellValue`, `pickTarget`, `tickTimer`, `applyEffect`,
     `enemyStats`, `waveSpec`, `waveBonus`,
@@ -34,12 +36,30 @@ why — other agents and accounts start cold from this repo.
 ## How the game works
 
 - Map is 16×10 tiles of 60px (960×600 logical; canvas scaled by
-  devicePixelRatio). Path waypoints (tile centers):
-  `(-1,2) → (3,2) → (3,7) → (7,7) → (7,3) → (11,3) → (11,8) → (15,8)`.
-  The Egg sits on tile (15,8); invaders leak when their traveled distance
-  reaches `PATH_LENGTH`.
-- Stations can't go on path tiles (which include the Egg tile) or occupied
-  tiles. Targeting is "first" (greatest distance traveled) within
+  devicePixelRatio). Three landscapes (`LANDSCAPES`, board #183), each
+  with its own path, Egg tile, and ground/path colors; invaders leak
+  when their traveled distance reaches that landscape's length
+  (`pathLengthFor`/`posAt(dist, landscapeId)`):
+  Meadow (default, the original map) `(-1,2) → (3,2) → (3,7) → (7,7) →
+  (7,3) → (11,3) → (11,8) → (15,8)`, Egg (15,8), 1800px;
+  Canyon (vertical switchbacks) `(-1,7) → (2,7) → (2,2) → (6,2) →
+  (6,7) → (10,7) → (10,2) → (13,2) → (13,5) → (15,5)`, Egg (15,5),
+  2040px; Highlands (up/down teeth) `(-1,9) → (4,9) → (4,6) → (7,6) →
+  (7,2) → (10,2) → (10,6) → (13,6) → (13,2) → (15,2)`, Egg (15,2),
+  1860px.
+- Switching landscape is **between waves only** (`switchLandscape`
+  refuses mid-wave/game-over/unknown/same), so no invader is ever
+  stranded on an old path and the wave never resets. Wave, scrap,
+  Egg HP, score, and global upgrades carry over untouched; every
+  placed station moves to the carried list (type+level kept, invested
+  re-derived) on top of any already carried, so the owned station
+  count is preserved exactly. Carried stations re-place for free from
+  the sidebar (`carriedGroups`/`takeCarried`); unplaced ones are never
+  lost by switching again or save/reload, and only placed farms pay
+  income. Switching cancels the auto-wave countdown so a wave never
+  auto-starts on an empty map. Placement rules are per landscape.
+- Stations can't go on the current landscape's path tiles (which
+  include its Egg tile) or occupied tiles. Targeting is "first" (greatest distance traveled) within
   `range + enemy radius`, skipping enemies already killed earlier in the
   same substep (`pickTarget`). Station cooldowns and the spawn timer
   carry their overshoot into the next period (`tickTimer`), so fire and
@@ -109,7 +129,14 @@ why — other agents and accounts start cold from this repo.
   and each station's `invested` is derived from type+level via
   `investedFor`, ignoring the file's value). It is a between-waves checkpoint: scrap,
   Egg HP, score, stations (type/tile/level/invested), and `wave` = last
-  completed wave. Saved on build/upgrade/sell, wave clear, tab hide
+  completed wave. `landscape` and `carried` (unplaced stations,
+  type/level) are additive fields: pre-#183 saves load on Meadow with
+  stations intact and nothing carried; when present the landscape must
+  be a known id (`getLandscape`/`hasOwn`, prototype keys rejected),
+  placed stations validate against that landscape's path, and carried
+  entries validate like placed ones with derived invested (cap 1000,
+  since repeated switches plus purchases can carry more than a map
+  holds). Saved on build/upgrade/sell, wave clear, tab hide
   while idle, and at each wave start (so closing mid-wave resumes at
   that wave's start with pre-wave state; mid-wave builds/kills are not
   checkpointed). On load, a valid save restores with a status message.
@@ -143,6 +170,29 @@ why — other agents and accounts start cold from this repo.
   object per type+level — callers must treat stats as read-only.
 
 ## Recent work
+
+- 2026-12-20: Different landscapes, station count carries over
+  (board #183). Three landscapes in `LANDSCAPES` (see "How the game
+  works"): Meadow (original, default), Canyon switchbacks, Highlands
+  teeth, each with its own Egg tile/colors/decor. Switching is
+  between-waves only and cancels the auto-wave countdown; placed
+  stations become carried stations (type+level kept) that re-place
+  for free from the sidebar, unplaced carried stations survive
+  further switches and save/reload, and wave/scrap/Egg HP/global
+  upgrades are untouched. Save format gained additive
+  `landscape`/`carried` fields with the usual strict validation
+  (unknown/prototype landscape ids and bad carried entries rejected,
+  invested derived); pre-#183 saves load on Meadow intact. Tests pin
+  the three path shapes/placement, carry-over count+levels across
+  repeated switches, free placement, and old/adversarial saves;
+  `node --test` 38/38. A DOM-stub harness driving the real game loop
+  built on Meadow, switched to Canyon, refused a path tile, placed
+  the carried station free, switched away and back without losing
+  it, refused a mid-wave switch, and cleared wave 1 on Canyon; old
+  and Canyon+carried saves restored correctly. No real-browser check
+  this run (none available in the sandbox) — the sidebar buttons
+  reuse the station-card styling, but an eyeball after merge is
+  still worthwhile.
 
 - 2026-12-18: Simulation correctness fixes (board #35, from review #29
   items 2, 4, 5, 6): targeting skips enemies killed earlier in the same
