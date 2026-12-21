@@ -565,9 +565,17 @@ function bossKindForWave(wave) {
 
 /* Deterministic wave composition: grunts, runners from wave 2,
    a brute every eighth invader from wave 3, and a boss (big boss
-   every 25th wave) bringing up the rear on boss waves. Endless. */
+   every 25th wave) bringing up the rear on boss waves. Endless.
+   Every wave carries a flat +10 regular invaders over the base
+   curve (board #180; the cap rises 70 -> 80 with it, so late waves
+   gain the full 10 too). The boss count is unchanged. The spawn
+   interval scales down by base/count so the extra invaders arrive
+   in about the same total spawn span instead of stretching every
+   wave; kill rewards and the wave bonus are unchanged, so the
+   extra kills simply pay their usual scrap. */
 function waveSpec(wave) {
-  const count = Math.min(70, 6 + wave * 2 + Math.floor(Math.max(0, wave - 10) / 2));
+  const base = Math.min(70, 6 + wave * 2 + Math.floor(Math.max(0, wave - 10) / 2));
+  const count = base + 10;
   const kinds = [];
   for (let i = 0; i < count; i++) {
     if (wave >= 3 && i % 8 === 7) kinds.push("brute");
@@ -576,7 +584,8 @@ function waveSpec(wave) {
   }
   const boss = bossKindForWave(wave);
   if (boss) kinds.push(boss);
-  return { kinds, interval: Math.max(0.26, 0.95 - wave * 0.05), boss };
+  const interval = Math.max(0.26, 0.95 - wave * 0.05) * base / count;
+  return { kinds, interval, boss };
 }
 
 function waveBonus(wave) { return 20 + wave * 3; }

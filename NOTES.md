@@ -106,8 +106,11 @@ why — other agents and accounts start cold from this repo.
   level 3: damage ×1.6/level, range +9%/level, rate +12%/level,
   splash/slow/burn/poison/pool also grow, farm income ×1.75/level
   (20/35/61); upgrade cost is `round(base × 0.9 × level / 5) × 5`.
-- Waves are endless and deterministic (`waveSpec`): count `6 + 2×wave`
-  (cap 60), spawn interval `max(0.32, 0.95 − 0.045×wave)`s. Runners every
+- Waves are endless and deterministic (`waveSpec`): regular count is
+  `min(70, 6 + 2×wave + floor(max(0, wave−10)/2)) + 10` (flat +10 per
+  wave, board #180; effective cap 80), spawn interval
+  `max(0.26, 0.95 − 0.05×wave) × base/(base+10)`s so the extra invaders
+  arrive in about the same total spawn span. Runners every
   3rd invader from wave 2, brutes every 8th from wave 3. Regular enemy HP
   scales `1 + 0.3×(wave−1)` plus a quadratic term after wave 8; speed
   +2%/wave capped at +50%. Leak damage: grunt/runner 1, brute 3.
@@ -633,6 +636,22 @@ why — other agents and accounts start cold from this repo.
   Scrap Bank interest is still computed on held scrap before the
   wave bonus and placed-farm payout land. Verified: `node --test`
   44/44 (landscape + fart-gun + upgrade + carried-discount tests).
+
+- 2026-12-20: Every wave now carries a flat +10 regular invaders
+  (board #180). `waveSpec` adds 10 to the base count
+  `min(70, 6 + 2*wave + floor(max(0, wave-10)/2))`, so the effective
+  cap is 80 and late waves gain the full 10 (regular counts:
+  wave 1 8->18, 5 16->26, 10 26->36, 20 51->61, 50 70->80). Boss
+  count/HP unchanged (exactly one boss/big boss, still appended
+  last); runner/brute index rules unchanged, so mix proportions are
+  preserved. Spawn interval scales down by base/count
+  (`max(0.26, 0.95 - 0.05*wave) * base / (base + 10)`) so the extra
+  invaders arrive in about the same total spawn span instead of
+  stretching each wave. Kill rewards and `waveBonus` are unchanged:
+  the extra kills pay their usual scrap, no economy retune. Save
+  format untouched. Verified: `node --test` 45/45, including a new
+  test pinning counts at waves 1/5/10/20/50/200, single-boss
+  invariant, scaled intervals, and brute mix at wave 10.
 - 2026-12-20: Laser Gun station added (board #187). Seventh station,
   appended after Scrap Farm so hotkeys 1-6 keep their stations (laser
   is 7): 120 scrap, range 155, continuous beam with a sticky lock
