@@ -18,7 +18,7 @@ test("waves scale and introduce enemy kinds in order", () => {
   assert.ok(w2.kinds.includes("runner") && !w2.kinds.includes("brute"));
   assert.ok(w3.kinds.includes("brute"));
   assert.ok(w3.kinds.length > w1.kinds.length);
-  assert.ok(w20.interval >= 0.32 && w20.kinds.length <= 60);
+  assert.ok(w20.interval >= 0.26 && w20.kinds.length <= 71); // 70 + boss
   assert.ok(g.enemyStats("grunt", 10).hp > g.enemyStats("grunt", 1).hp);
   assert.ok(g.waveBonus(5) > g.waveBonus(1));
 });
@@ -252,10 +252,10 @@ test("boss HP stays below the next big boss at every wave", () => {
     assert.ok(g.enemyStats("boss", wave).hp < g.enemyStats("bigboss", nextBig).hp,
       `wave ${wave}`);
   }
-  /* Early balance unchanged; the cap binds from wave 35. */
+  /* Wave-5 boss unchanged; the cap binds from wave 30. */
   assert.equal(g.enemyStats("boss", 5).hp, 950);
-  assert.equal(g.enemyStats("boss", 20).hp, 3538);
-  assert.equal(g.enemyStats("boss", 45).hp, 11400); // half of big boss 50
+  assert.equal(g.enemyStats("boss", 20).hp, 4667);
+  assert.equal(g.enemyStats("boss", 45).hp, 13200); // half of big boss 50
   let prev = 0;
   for (let wave = 5; wave <= 200; wave += 5) {
     const hp = g.enemyStats("boss", wave).hp;
@@ -350,4 +350,30 @@ test("old saves load with no upgrades; new saves round-trip them", () => {
   assert.equal(bad("napalm"), null);               // not a list
   assert.equal(bad([42]), null);
   assert.ok(bad(Object.keys(g.UPGRADES)));          // all ten is valid
+});
+
+test("difficulty curve steepens after wave 5, early waves unchanged", () => {
+  /* Regular HP through wave 5 matches the old curve. */
+  assert.equal(g.enemyStats("grunt", 1).hp, 34);
+  assert.equal(g.enemyStats("grunt", 5).hp, 75);
+  assert.equal(g.enemyStats("brute", 5).hp, 528);
+  /* Steeper HP from early-mid game onward. */
+  assert.equal(g.enemyStats("grunt", 10).hp, 145);
+  assert.equal(g.enemyStats("grunt", 20).hp, 512);
+  assert.equal(g.enemyStats("grunt", 30).hp, 1206);
+  assert.equal(g.enemyStats("grunt", 50).hp, 3572);
+  assert.equal(g.enemyStats("brute", 30).hp, 8513);
+  /* Faster, more numerous, and better-paying waves. */
+  assert.equal(g.enemyStats("grunt", 20).speed, 77);
+  assert.equal(g.enemyStats("grunt", 30).speed, 88); // +70% cap
+  assert.equal(g.waveSpec(20).kinds.length, 52); // 51 + boss
+  assert.equal(g.waveSpec(50).kinds.length, 71); // 70 cap + big boss
+  assert.ok(Math.abs(g.waveSpec(10).interval - 0.45) < 1e-9);
+  assert.equal(g.waveSpec(20).interval, 0.26);
+  assert.equal(g.enemyStats("grunt", 30).reward, 17);
+  assert.equal(g.waveBonus(30), 110);
+  /* Boss curves steepen too; first boss/big boss unchanged. */
+  assert.equal(g.enemyStats("boss", 10).hp, 1615);
+  assert.equal(g.enemyStats("bigboss", 25).hp, 12000);
+  assert.equal(g.enemyStats("bigboss", 50).hp, 26400);
 });
