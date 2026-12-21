@@ -67,8 +67,8 @@ test("levels 4-10 keep growing without a trap step (board #181)", () => {
     let prev = g.stationStats(type, 1);
     for (let level = 2; level <= g.MAX_LEVEL; level++) {
       const st = g.stationStats(type, level);
-      const power = st.income || st.poisonDps || st.damage;
-      const prevPower = prev.income || prev.poisonDps || prev.damage;
+      const power = st.income || st.poisonDps || st.gasDps || st.damage;
+      const prevPower = prev.income || prev.poisonDps || prev.gasDps || prev.damage;
       assert.ok(power > prevPower, `${type} level ${level} power grows`);
       assert.ok(g.upgradeCost(type, level - 1) > 0, `${type} level ${level} buyable`);
       if (level > 2)
@@ -145,7 +145,8 @@ test("save round-trips and rejects invalid saves", () => {
     { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
   ] };
   const parsed = g.parseSave(g.serializeSave(state));
-  assert.deepEqual(parsed, { scrap: 321, lives: 17, wave: 9, score: 12345, upgrades: [], stations: [
+  assert.deepEqual(parsed, { scrap: 321, lives: 17, wave: 9, score: 12345, upgrades: [],
+    landscape: "meadow", carried: [], stations: [
     { type: "blaster", col: 2, row: 1, level: 2, invested: 95 },
     { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
   ] });
@@ -573,6 +574,250 @@ test("upgrade pop-out is clamped fully inside small viewports", () => {
   assert.equal(g.popoutPosition(500, 890, 30, 260, 150, 1440, 900).top, 900 - 8 - 150);
 });
 
+test("three landscapes with distinct paths, eggs and placement (board #183)", () => {
+  assert.deepEqual(Object.keys(g.LANDSCAPES), ["meadow", "canyon", "highlands"]);
+  assert.equal(g.DEFAULT_LANDSCAPE, "meadow");
+  /* Meadow is the original map, unchanged. */
+  assert.deepEqual(g.getLandscape("meadow").waypoints,
+    [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 3], [11, 3], [11, 8], [15, 8]]);
+  assert.equal(g.pathLengthFor("meadow"), g.PATH_LENGTH);
+  assert.equal(g.pathLengthFor(), g.PATH_LENGTH);
+  const shapes = new Set();
+  for (const id of Object.keys(g.LANDSCAPES)) {
+    const land = g.getLandscape(id);
+    shapes.add(JSON.stringify(land.waypoints));
+    /* Entry off-screen left, Egg tile is the last waypoint and on-path. */
+    assert.equal(land.waypoints[0][0], -1, id);
+    assert.deepEqual(land.waypoints[land.waypoints.length - 1], [...land.egg], id);
+    assert.equal(g.canPlaceTile(land.egg[0], land.egg[1], new Set(), id), false, id);
+    /* Axis-aligned segments, every waypoint row/col on the board. */
+    for (let i = 0; i < land.waypoints.length - 1; i++) {
+      const [ax, ay] = land.waypoints[i], [bx, by] = land.waypoints[i + 1];
+      assert.ok(ax === bx || ay === by, `${id} segment ${i} axis-aligned`);
+      assert.ok(by >= 0 && by < g.ROWS && bx >= -1 && bx < g.COLS, `${id} waypoint ${i}`);
+    }
+    /* Plenty of buildable tiles, and movement runs spawn -> Egg. */
+    assert.ok(land.pathTiles.size >= 25 && land.pathTiles.size <= 45, `${id} path tiles`);
+    assert.ok(g.COLS * g.ROWS - land.pathTiles.size >= 110, `${id} buildable`);
+    const start = g.posAt(0, id), end = g.posAt(g.pathLengthFor(id), id);
+    assert.ok(start.x < 0, `${id} spawn off-screen`);
+    assert.deepEqual([end.x, end.y],
+      [(land.egg[0] + 0.5) * g.TILE, (land.egg[1] + 0.5) * g.TILE], `${id} ends at Egg`);
+    assert.ok(Object.isFrozen(land) && Object.isFrozen(land.waypoints), id);
+  }
+  assert.equal(shapes.size, 3); // genuinely different path shapes
+  assert.notDeepEqual(g.getLandscape("canyon").egg, g.getLandscape("meadow").egg);
+  assert.notDeepEqual(g.getLandscape("highlands").egg, g.getLandscape("meadow").egg);
+  /* Placement rules are per landscape: a tile on one path is open on
+     another, and unknown/prototype ids allow nothing. */
+  assert.equal(g.canPlaceTile(0, 2, new Set(), "meadow"), false);   // meadow path
+  assert.equal(g.canPlaceTile(0, 2, new Set(), "canyon"), true);
+  assert.equal(g.canPlaceTile(0, 7, new Set(), "canyon"), false);   // canyon path
+  assert.equal(g.canPlaceTile(0, 7, new Set(), "meadow"), true);
+  assert.equal(g.canPlaceTile(0, 9, new Set(), "highlands"), false);
+  assert.equal(g.canPlaceTile(0, 0, new Set(["0,0"]), "canyon"), false); // occupied
+  for (const id of ["constructor", "__proto__", "toString", "moon", "", null, 42])
+    assert.equal(g.getLandscape(id), null, String(id));
+  assert.equal(g.canPlaceTile(0, 0, new Set(), "constructor"), false);
+});
+
+test("switching carries every station over, count and levels kept (#183)", () => {
+  const state = { landscape: "meadow", running: false, over: false,
+    scrap: 321, lives: 17, wave: 9, score: 99, upgrades: ["napalm"],
+    stations: [
+      { type: "blaster", col: 0, row: 0, level: 3, invested: 185 },
+      { type: "farm", col: 1, row: 0, level: 2, invested: g.investedFor("farm", 2) },
+      { type: "cannon", col: 2, row: 0, level: 10, invested: 1 },
+    ],
+    carried: [{ type: "frost", level: 4, invested: g.investedFor("frost", 4) }] };
+  const next = g.switchLandscape(state, "canyon");
+  assert.equal(next.landscape, "canyon");
+  assert.deepEqual(next.stations, []);
+  /* Same total count (placed + already carried), same types+levels,
+     invested re-derived (the tampered cannon value does not carry). */
+  assert.equal(next.carried.length, 4);
+  assert.deepEqual(next.carried.map(s => `${s.type}:${s.level}`),
+    ["frost:4", "blaster:3", "farm:2", "cannon:10"]);
+  assert.equal(next.carried[3].invested, g.investedFor("cannon", 10));
+  /* Switching again without placing loses nothing. */
+  const again = g.switchLandscape({ ...state, ...next }, "highlands");
+  assert.equal(again.carried.length, 4);
+  assert.deepEqual(again.carried, next.carried);
+  /* Between waves only: mid-wave, game-over, same and unknown refuse. */
+  assert.equal(g.switchLandscape({ ...state, running: true }, "canyon"), null);
+  assert.equal(g.switchLandscape({ ...state, over: true }, "canyon"), null);
+  assert.equal(g.switchLandscape(state, "meadow"), null);
+  assert.equal(g.switchLandscape(state, "constructor"), null);
+  assert.equal(g.switchLandscape(state, "moon"), null);
+  /* A state with no landscape/carried fields (pre-#183 shape) switches
+     from the default with just its placed stations carried. */
+  const legacy = g.switchLandscape(
+    { running: false, stations: [{ type: "blaster", col: 0, row: 0, level: 1 }] }, "canyon");
+  assert.deepEqual(legacy.carried, [{ type: "blaster", level: 1, invested: 50 }]);
+});
+
+test("carried stations place free one at a time, rest never lost (#183)", () => {
+  const carried = [
+    { type: "blaster", level: 3, invested: 185 },
+    { type: "blaster", level: 3, invested: 185 },
+    { type: "farm", level: 1, invested: 100 },
+  ];
+  assert.deepEqual(g.carriedGroups(carried), [
+    { type: "blaster", level: 3, count: 2, invested: 185 },
+    { type: "farm", level: 1, count: 1, invested: 100 },
+  ]);
+  assert.deepEqual(g.carriedGroups([]), []);
+  const taken = g.takeCarried(carried, "blaster", 3);
+  assert.deepEqual(taken.station, { type: "blaster", level: 3, invested: 185 });
+  assert.equal(taken.carried.length, 2);
+  assert.equal(carried.length, 3); // original list untouched
+  assert.equal(g.takeCarried(taken.carried, "cannon", 1), null);
+  assert.equal(g.takeCarried([], "blaster", 3), null);
+  /* Placing every carried station restores the exact owned count. */
+  let rest = carried, placed = 0;
+  for (const s of [...carried]) { rest = g.takeCarried(rest, s.type, s.level).carried; placed++; }
+  assert.equal(placed, 3);
+  assert.deepEqual(rest, []);
+});
+
+test("old saves load on Meadow intact; landscape+carried round-trip (#183)", () => {
+  /* Pre-#183 save: no landscape/carried fields at all. */
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 18, wave: 9, score: 5,
+    upgrades: ["heavyCaliber"],
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 185 },
+               { type: "farm", col: 1, row: 0, level: 2, invested: 190 }] });
+  const parsedOld = g.parseSave(old);
+  assert.equal(parsedOld.landscape, "meadow");
+  assert.deepEqual(parsedOld.carried, []);
+  assert.deepEqual(parsedOld.stations.map(s => `${s.type}:${s.level}`),
+    ["blaster:3", "farm:2"]);
+  assert.equal(parsedOld.scrap, 10);
+  /* New save on Canyon with placed + carried stations round-trips,
+     including through a switch-again shape (nothing placed). */
+  const state = { scrap: 77, lives: 12, wave: 14, score: 500, upgrades: ["napalm"],
+    landscape: "canyon",
+    stations: [{ type: "cannon", col: 0, row: 0, level: 5, invested: g.investedFor("cannon", 5) }],
+    carried: [{ type: "blaster", level: 3, invested: 185 },
+              { type: "farm", level: 10, invested: g.investedFor("farm", 10) }] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.equal(parsed.landscape, "canyon");
+  assert.deepEqual(parsed.carried, state.carried);
+  assert.deepEqual(parsed.stations, state.stations);
+  assert.equal(parsed.wave, 14);
+  /* Placed stations are validated against the saved landscape's path:
+     (0,7) is Canyon path but open Meadow; (0,2) is the reverse. */
+  const onPath = (landscape, col, row) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, landscape,
+      stations: [{ type: "blaster", col, row, level: 1, invested: 50 }] }));
+  assert.equal(onPath("canyon", 0, 7), null);
+  assert.ok(onPath("meadow", 0, 7));
+  assert.equal(onPath("meadow", 0, 2), null);
+  assert.ok(onPath("canyon", 0, 2));
+  /* Adversarial landscape/carried values are rejected, not clamped;
+     carried invested is derived like placed stations. */
+  const bad = (patch) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [], ...patch }));
+  for (const landscape of ["constructor", "__proto__", "moon", "", 42, null])
+    assert.equal(bad({ landscape }), null, String(landscape));
+  assert.equal(bad({ carried: "blaster" }), null);
+  assert.equal(bad({ carried: [null] }), null);
+  assert.equal(bad({ carried: [{ type: "constructor", level: 1 }] }), null);
+  assert.equal(bad({ carried: [{ type: "laser", level: 1 }] }), null);
+  assert.equal(bad({ carried: [{ type: "blaster", level: 0 }] }), null);
+  assert.equal(bad({ carried: [{ type: "blaster", level: 11 }] }), null);
+  assert.equal(bad({ carried: [{ type: "blaster", level: 2.5 }] }), null);
+  assert.equal(bad({ carried: [{ type: "blaster", level: "2" }] }), null);
+  assert.equal(bad({ carried: Array(1001).fill({ type: "blaster", level: 1 }) }), null);
+  assert.equal(bad({ carried: [{ type: "blaster", level: 1, invested: 1e12 }] })
+    .carried[0].invested, 50);
+  assert.ok(bad({ landscape: "highlands", carried: [] }));
+});
+
+test("fart gun: wide slow gas cloud, low damage, scales to 10 (board #189)", () => {
+  const l1 = g.stationStats("fart", 1), l10 = g.stationStats("fart", 10);
+  assert.equal(g.STATIONS.fart.cost, 95);
+  assert.deepEqual([l1.range, l1.rate, l1.cloudRadius, l1.cloudSeconds, l1.gasDps],
+    [135, 0.45, 78, 3.5, 6]);
+  /* Distinct from Poison (narrower puddle, higher lingering dps) and
+     Frost (weaker slow): the cloud is the widest area effect and the
+     strongest slow, paid for with the lowest damage. */
+  assert.ok(l1.cloudRadius > g.stationStats("poison", 1).poolRadius);
+  assert.ok(l1.gasDps < g.stationStats("poison", 1).poisonDps);
+  assert.ok(l1.slowFactor < g.stationStats("frost", 1).slowFactor);
+  assert.equal(l1.damage, 0);
+  assert.ok(l10.gasDps > l1.gasDps && l10.cloudRadius > l1.cloudRadius);
+  assert.ok(l10.cloudSeconds > l1.cloudSeconds && l10.slowFactor < l1.slowFactor);
+  assert.ok(l10.range > l1.range && l10.rate > l1.rate);
+  assert.equal(g.upgradeCost("fart", 10), null);
+  assert.match(g.nextLevelSummary("fart", 1), /gas \d+\/s · cloud \d+px/);
+  assert.equal(g.nextLevelSummary("fart", 10), null);
+  /* Generic globals apply; poison/splash/burn globals do not. */
+  assert.ok(g.stationStats("fart", 1, ["heavyCaliber"]).gasDps > l1.gasDps);
+  assert.ok(g.stationStats("fart", 1, ["rapidCycling"]).rate > l1.rate);
+  assert.ok(g.stationStats("fart", 1, ["longBarrels"]).range > l1.range);
+  assert.ok(g.stationStats("fart", 1, ["deepFreeze"]).slowFactor < l1.slowFactor);
+  assert.equal(g.stationStats("fart", 1, ["corrosivePools"]).gasDps, l1.gasDps);
+  assert.equal(g.stationStats("fart", 1, ["corrosivePools"]).cloudRadius, l1.cloudRadius);
+  assert.equal(g.stationStats("fart", 1, ["clusterShells"]).cloudRadius, l1.cloudRadius);
+  assert.equal(g.stationStats("fart", 1, ["napalm"]).gasDps, l1.gasDps);
+});
+
+test("gas clouds: strongest only, no stacking, slow rules vs frost (board #189)", () => {
+  const weak = { x: 100, y: 100, radius: 78, stats: g.stationStats("fart", 1) };
+  const strong = { x: 110, y: 100, radius: 90, stats: g.stationStats("fart", 5) };
+  const enemy = { x: 100, y: 100, radius: 16, hp: 100, slowFactor: 1, slowTimer: 0 };
+  /* Inside both clouds: one effect, the strongest -- damage never stacks. */
+  assert.equal(g.gasCloudEffect(enemy, [weak, strong]), strong.stats);
+  assert.equal(g.gasCloudEffect(enemy, [strong, weak]), strong.stats);
+  /* Edge counts (cloud radius + enemy radius); outside and dead do not. */
+  assert.equal(g.gasCloudEffect({ ...enemy, x: 100 + 78 + 16 }, [weak]), weak.stats);
+  assert.equal(g.gasCloudEffect({ ...enemy, x: 100 + 78 + 17 }, [weak]), null);
+  assert.equal(g.gasCloudEffect({ ...enemy, hp: 0 }, [weak]), null);
+  assert.equal(g.gasCloudEffect(enemy, []), null);
+  /* Gas slow (to 40%) beats a weaker Frost slow applied after it... */
+  const gassed = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0 };
+  g.applyEffect(gassed, weak.stats);
+  assert.equal(gassed.slowFactor, 0.4);
+  g.applyEffect(gassed, g.stationStats("frost", 1));
+  assert.equal(gassed.slowFactor, 0.4, "weaker frost does not overwrite gas");
+  /* ...and gas never overwrites or extends a stronger Deep Freeze slow. */
+  const frozen = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0 };
+  g.applyEffect(frozen, g.stationStats("frost", 1, ["deepFreeze"]));
+  const frozenFactor = frozen.slowFactor, frozenTimer = frozen.slowTimer;
+  assert.ok(frozenFactor < 0.4);
+  g.applyEffect(frozen, weak.stats);
+  assert.equal(frozen.slowFactor, frozenFactor);
+  assert.equal(frozen.slowTimer, frozenTimer, "weaker gas does not extend frost");
+  /* Bosses resist gas slow exactly as they resist frost. */
+  const boss = { hp: 100, slowFactor: 1, slowTimer: 0, slowResist: 0.55 };
+  g.applyEffect(boss, weak.stats);
+  assert.ok(Math.abs(boss.slowFactor - (1 - 0.6 * 0.45)) < 1e-9);
+});
+
+test("gas clouds capped per station; fart saves round-trip (board #189)", () => {
+  const a = {}, b = {};
+  let clouds = [];
+  for (let i = 0; i < 4; i++)
+    clouds = g.addGasCloud(clouds, { x: i, y: 0, radius: 78, owner: a });
+  assert.equal(clouds.length, 2, "oldest clouds dissipate past the cap");
+  assert.deepEqual(clouds.map(c => c.x), [2, 3]);
+  clouds = g.addGasCloud(clouds, { x: 9, y: 0, radius: 78, owner: b });
+  assert.equal(clouds.length, 3, "another station's cloud is untouched");
+  /* New station type is accepted by save validation (own key of
+     STATIONS); invested is derived; old saves still load. */
+  const state = { scrap: 40, lives: 20, wave: 6, score: 100, upgrades: [],
+    landscape: "meadow",
+    stations: [{ type: "fart", col: 0, row: 0, level: 4,
+                 invested: g.investedFor("fart", 4) }],
+    carried: [{ type: "fart", level: 10, invested: g.investedFor("fart", 10) }] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.deepEqual(parsed.stations, state.stations);
+  assert.deepEqual(parsed.carried, state.carried);
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 18, wave: 9, score: 5,
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 185 }] });
+  assert.equal(g.parseSave(old).stations[0].type, "blaster");
+});
+
 test("ten new global upgrades: distinct mechanics (board #194)", () => {
   const enemy = (over = {}) => ({ hp: 100, maxHp: 100, x: 0, y: 0, ...over });
   /* Lucky Shells: 25% crit x3 on direct hits only, roll injected. */
@@ -656,4 +901,29 @@ test("new upgrades save/load; old saves and tampered lives (board #194)", () => 
     score: 0, stations: [], upgrades: ["luckyShells"] })), null);
   assert.equal(g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 26, wave: 0,
     score: 0, stations: [], upgrades: ["reinforcedShell"] })), null);
+});
+
+test("carried invested is discount-aware; no mint after switch/save (board #203)", () => {
+  const both = ["efficientAssembly", "salvageCrews"];
+  const state = { landscape: "meadow", running: false, over: false,
+    upgrades: both, carried: [],
+    stations: [{ type: "cannon", col: 0, row: 0, level: 3,
+                 invested: g.investedFor("cannon", 3, both) }] };
+  const switched = g.switchLandscape(state, "canyon");
+  assert.equal(switched.carried[0].invested, g.investedFor("cannon", 3, both));
+  assert.ok(switched.carried[0].invested < g.investedFor("cannon", 3));
+  assert.equal(g.carriedGroups(switched.carried, both)[0].invested,
+    g.investedFor("cannon", 3, both));
+  const taken = g.takeCarried(switched.carried, "cannon", 3, both);
+  assert.equal(taken.station.invested, g.investedFor("cannon", 3, both));
+  /* Sell value after switch + save/load stays below what was paid. */
+  const save = { scrap: 0, lives: 20, wave: 4, score: 0, landscape: "canyon",
+    stations: [], carried: switched.carried, upgrades: both };
+  const parsed = g.parseSave(g.serializeSave(save));
+  assert.equal(parsed.carried[0].invested, g.investedFor("cannon", 3, both));
+  assert.ok(g.sellValue(parsed.carried[0].invested, both) <
+    g.investedFor("cannon", 3, both));
+  /* Without the discount, carried invested is the plain total. */
+  const plain = g.switchLandscape({ ...state, upgrades: [] }, "canyon");
+  assert.equal(plain.carried[0].invested, g.investedFor("cannon", 3));
 });

@@ -15,6 +15,14 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
 
 - Pick a station card (or press `1`–`6`), then click any tile off the path
   to build it. Hovering previews its range.
+- Three **landscapes** — Meadow (the original winding path), Canyon
+  (long switchbacks, Egg mid-right), and Highlands (short teeth path,
+  Egg top-right). Switch between waves from the Landscape list: your
+  wave, scrap, Egg HP, and global upgrades carry over, and every
+  station you own becomes a **carried station** you re-place for free
+  at its level on the new map. Unplaced carried stations are never
+  lost — switch again or reload and they are still there. Only placed
+  farms pay scrap, so re-place farms before starting the next wave.
 - **Blaster** (50 scrap) — cheap, fast shots.
   **Frost** (70) — slows invaders by 48%.
   **Cannon** (110) — slow shells with splash damage.
@@ -42,8 +50,9 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   auto wave — the next wave starts itself 2 seconds after you clear one.
   Speed and auto-wave choices are remembered between visits.
 - Your game **auto-saves in the browser** between waves (and at each wave
-  start): close the tab and come back whenever to resume your run.
-  Restart clears the save and starts fresh.
+  start), including your current landscape and any carried stations:
+  close the tab and come back whenever to resume your run. Restart
+  clears the save and starts fresh.
 - Grunts are basic, runners are fast (wave 2+), brutes are tanky and cost
   3 Egg HP if they get through (wave 3+).
 - A **boss** closes every 5th wave and a **big boss** every 25th. They
@@ -91,6 +100,14 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > hit harder: damage ×1.6 and fire rate +15% per level, and Frost's
 > slow itself strengthens every level. Old saves keep working, and
 > upgrades you already bought apply at the new strength.
+
+> Update (2026-12-20, board #189): a seventh station, the **Fart Gun**
+> (95 scrap, key 7) — blasts lingering green gas clouds that slow
+> invaders to 40% speed and choke them for 6 damage/s while they
+> stand inside (the damage stops when they leave, unlike Poison).
+> Wider and slower-acting than Frost/Poison, weaker damage: park it
+> on a bend where invaders bunch up. Upgradeable to level 10 like
+> every station; old saves keep working.
 
 > Update (2026-12-20, board #194): ten **new** global upgrades join
 > the first ten (twenty total, scroll the Upgrades list): Lucky

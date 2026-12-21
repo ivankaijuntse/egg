@@ -18,8 +18,10 @@ why — other agents and accounts start cold from this repo.
 - `style.css` — dark theme, grid layout (board + 300px sidebar, stacks
   under 900px).
 - `game.js` — everything else, in two halves:
-  - Pure helpers (exported for Node tests): constants, `WAYPOINTS`/`PATH_PTS` (pixel-space, hoisted),
-    `STATIONS`, `ENEMIES`, `pathTiles`/`PATH_TILES`, `canPlaceTile`,
+  - Pure helpers (exported for Node tests): constants, `LANDSCAPES`/`getLandscape`
+    (per-landscape waypoints/path tiles/segments, built once; `PATH_PTS`/`PATH_TILES`/
+    `PATH_LENGTH` are the default Meadow aliases), `STATIONS`, `ENEMIES`,
+    `canPlaceTile(col,row,occupied,landscapeId)`, `switchLandscape`/`carriedGroups`/`takeCarried`,
     `stationStats`, `farmIncome`, `inFlameCone`, `upgradeCost`,
     `sellValue`, `pickTarget`, `tickTimer`, `applyEffect`,
     `enemyStats`, `waveSpec`, `waveBonus`,
@@ -34,12 +36,30 @@ why — other agents and accounts start cold from this repo.
 ## How the game works
 
 - Map is 16×10 tiles of 60px (960×600 logical; canvas scaled by
-  devicePixelRatio). Path waypoints (tile centers):
-  `(-1,2) → (3,2) → (3,7) → (7,7) → (7,3) → (11,3) → (11,8) → (15,8)`.
-  The Egg sits on tile (15,8); invaders leak when their traveled distance
-  reaches `PATH_LENGTH`.
-- Stations can't go on path tiles (which include the Egg tile) or occupied
-  tiles. Targeting is "first" (greatest distance traveled) within
+  devicePixelRatio). Three landscapes (`LANDSCAPES`, board #183), each
+  with its own path, Egg tile, and ground/path colors; invaders leak
+  when their traveled distance reaches that landscape's length
+  (`pathLengthFor`/`posAt(dist, landscapeId)`):
+  Meadow (default, the original map) `(-1,2) → (3,2) → (3,7) → (7,7) →
+  (7,3) → (11,3) → (11,8) → (15,8)`, Egg (15,8), 1800px;
+  Canyon (vertical switchbacks) `(-1,7) → (2,7) → (2,2) → (6,2) →
+  (6,7) → (10,7) → (10,2) → (13,2) → (13,5) → (15,5)`, Egg (15,5),
+  2040px; Highlands (up/down teeth) `(-1,9) → (4,9) → (4,6) → (7,6) →
+  (7,2) → (10,2) → (10,6) → (13,6) → (13,2) → (15,2)`, Egg (15,2),
+  1860px.
+- Switching landscape is **between waves only** (`switchLandscape`
+  refuses mid-wave/game-over/unknown/same), so no invader is ever
+  stranded on an old path and the wave never resets. Wave, scrap,
+  Egg HP, score, and global upgrades carry over untouched; every
+  placed station moves to the carried list (type+level kept, invested
+  re-derived) on top of any already carried, so the owned station
+  count is preserved exactly. Carried stations re-place for free from
+  the sidebar (`carriedGroups`/`takeCarried`); unplaced ones are never
+  lost by switching again or save/reload, and only placed farms pay
+  income. Switching cancels the auto-wave countdown so a wave never
+  auto-starts on an empty map. Placement rules are per landscape.
+- Stations can't go on the current landscape's path tiles (which
+  include its Egg tile) or occupied tiles. Targeting is "first" (greatest distance traveled) within
   `range + enemy radius`, skipping enemies already killed earlier in the
   same substep (`pickTarget`). Station cooldowns and the spawn timer
   carry their overshoot into the next period (`tickTimer`), so fire and
@@ -109,7 +129,14 @@ why — other agents and accounts start cold from this repo.
   and each station's `invested` is derived from type+level via
   `investedFor`, ignoring the file's value). It is a between-waves checkpoint: scrap,
   Egg HP, score, stations (type/tile/level/invested), and `wave` = last
-  completed wave. Saved on build/upgrade/sell, wave clear, tab hide
+  completed wave. `landscape` and `carried` (unplaced stations,
+  type/level) are additive fields: pre-#183 saves load on Meadow with
+  stations intact and nothing carried; when present the landscape must
+  be a known id (`getLandscape`/`hasOwn`, prototype keys rejected),
+  placed stations validate against that landscape's path, and carried
+  entries validate like placed ones with derived invested (cap 1000,
+  since repeated switches plus purchases can carry more than a map
+  holds). Saved on build/upgrade/sell, wave clear, tab hide
   while idle, and at each wave start (so closing mid-wave resumes at
   that wave's start with pre-wave state; mid-wave builds/kills are not
   checkpointed). On load, a valid save restores with a status message.
@@ -143,6 +170,29 @@ why — other agents and accounts start cold from this repo.
   object per type+level — callers must treat stats as read-only.
 
 ## Recent work
+
+- 2026-12-20: Different landscapes, station count carries over
+  (board #183). Three landscapes in `LANDSCAPES` (see "How the game
+  works"): Meadow (original, default), Canyon switchbacks, Highlands
+  teeth, each with its own Egg tile/colors/decor. Switching is
+  between-waves only and cancels the auto-wave countdown; placed
+  stations become carried stations (type+level kept) that re-place
+  for free from the sidebar, unplaced carried stations survive
+  further switches and save/reload, and wave/scrap/Egg HP/global
+  upgrades are untouched. Save format gained additive
+  `landscape`/`carried` fields with the usual strict validation
+  (unknown/prototype landscape ids and bad carried entries rejected,
+  invested derived); pre-#183 saves load on Meadow intact. Tests pin
+  the three path shapes/placement, carry-over count+levels across
+  repeated switches, free placement, and old/adversarial saves;
+  `node --test` 38/38. A DOM-stub harness driving the real game loop
+  built on Meadow, switched to Canyon, refused a path tile, placed
+  the carried station free, switched away and back without losing
+  it, refused a mid-wave switch, and cleared wave 1 on Canyon; old
+  and Canyon+carried saves restored correctly. No real-browser check
+  this run (none available in the sandbox) — the sidebar buttons
+  reuse the station-card styling, but an eyeball after merge is
+  still worthwhile.
 
 - 2026-12-18: Simulation correctness fixes (board #35, from review #29
   items 2, 4, 5, 6): targeting skips enemies killed earlier in the same
@@ -451,6 +501,53 @@ why — other agents and accounts start cold from this repo.
   the same harness. Tests pin the full speed cycle, persisted-speed
   acceptance, and 64× substep counts/totals/caps; `node --test` 31/31.
 
+- 2026-12-20: Fart Gun station added (board #189, owner dispatch:
+  "New stations like laser gun..., far range missile, fart gun";
+  appended at end-of-file only per the shared-file lane, superseding
+  the six-station roster/hotkey lines above). Seventh station,
+  appended after Scrap Farm so hotkeys 1-6 keep their stations (fart
+  gun is 7; if the laser/missile siblings merge first it simply takes
+  the next key). Fart Gun 95 scrap, range 135, blasts a puff every
+  ~2.2s (0.45/s) at the first invader in range; it bursts into a
+  lingering green gas cloud (radius 78, 3.5s) that chokes invaders
+  standing in it for 6 dmg/s and slows them to 40% speed, refreshed
+  while inside (0.6s tail after leaving). Balance: wider than a
+  Poison puddle (78px vs 50px) and a stronger slow than Frost (40%
+  vs 52% speed), paid for with lower damage than Poison (6/s vs
+  9/s) that stops the moment an invader leaves the cloud -- no
+  lingering DoT, unlike poison, and no cone, unlike the
+  Flamethrower. Clouds never stack damage: an invader in several
+  clouds takes the strongest cloud's gas once per tick
+  (`gasCloudEffect`), and each gun keeps at most 2 active clouds
+  (oldest dissipates, `addGasCloud`), bounding cloud count and
+  per-substep checks at 16x/64x. Slow interaction rides the generic
+  `slowFactor`/`slowSeconds` + `applyEffect` rules: gas beats a
+  weaker Frost slow, never overwrites/extends a stronger Deep Freeze
+  slow, and boss slow resistance applies to gas exactly as to Frost.
+  Levels to 10 like every station (gas x1.6/step, cloud/slow/range/
+  rate on the usual curves; L3 gas 15/s, cloud 101px/5.25s, slow
+  37%; L10 gas 412/s, cloud 156px/8.68s, slow 28%, range 207).
+  Globals apply generically: Heavy Caliber +40% gas, Rapid Cycling
+  faster blasts, Long Barrels +25% range, Deep Freeze stronger/
+  longer slow; Corrosive Pools, Cluster Shells and Napalm Mix do
+  not apply (gas is not poison/splash/burn). Save/load: the new type
+  is accepted because station types are own keys of `STATIONS`
+  (flagged tier B for that validation surface), pre-fart saves load
+  unchanged, invested derived as usual. Sidebar card, pop-out and
+  next-level preview describe the cloud; comic green puff rendering
+  with a visible burst + 💨 floater, gas tint on invaders inside.
+  Verified: `node --test` 41/41 (new tests pin L1/L10 stats, cloud
+  geometry/strongest-only/no-stacking, gas-vs-Frost/Deep-Freeze/boss
+  slow rules, per-station cloud cap, global-upgrade applicability,
+  and fart placed+carried save round-trip + old-save loading). A
+  DOM-stub harness driving the real game loop placed a Fart Gun from
+  its sidebar card, cleared wave 1 with a Blaster and no leaks,
+  showed the pop-out stats, then solo at 64x cleared waves 1-2 and
+  leaked 3 HP on wave 3 (in line with other single stations falling
+  around waves 3-5); 5,400 frames at 64x ran in ~0.5s headless
+  (canvas paint excluded). No real-browser check this run -- an
+  eyeball of the cloud rendering after merge is still worthwhile.
+
 - 2026-12-20: Ten new global upgrades (board #194, owner dispatch
   "New upgrades"; appended at end-of-file only per the shared-file
   lane, superseding the "ten upgrades" counts above and in README/
@@ -498,3 +595,22 @@ why — other agents and accounts start cold from this repo.
   real-browser play-through this run; CI on the PR is the check of
   record and an eyeball of the 20-card sidebar after merge is
   worthwhile.
+
+- 2026-12-20: Rebased the 10-new-global-upgrades change (board #194,
+  PR #17) onto current main (board #203; landscapes #183 plus the
+  Fart Gun #189, which merged mid-rebase -- gas ticks are DoT-like
+  and do not crit under Lucky Shells, while Finishing Blow / Giant
+  Slayer / Exposed Weakness apply to gas as to burn/poison; appended at end-of-file
+  only per the shared-file lane). Both feature sets preserved:
+  landscapes/carried stations (#183) and all 20 upgrades (#194).
+  Discount-aware `investedFor(type, level, upgrades)` is now threaded
+  through the carried paths too (`switchLandscape` via
+  `state.upgrades`, `carriedGroups`/`takeCarried` via a new optional
+  upgrades argument, `parseSave` carried entries), so sell value
+  after a landscape switch + save/load cannot mint scrap with
+  Efficient Assembly + Salvage Crews; a new test pins exactly that.
+  `parseSave` keeps landscape/carried validation and the
+  upgrades-first lives cap (21-25 only with Reinforced Shell);
+  Scrap Bank interest is still computed on held scrap before the
+  wave bonus and placed-farm payout land. Verified: `node --test`
+  44/44 (landscape + fart-gun + upgrade + carried-discount tests).
