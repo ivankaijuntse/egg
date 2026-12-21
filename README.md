@@ -26,6 +26,15 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   cleared wave (more when upgraded).
 - Click a built station to upgrade it (up to level 3) or sell it for 70%
   of what you put in.
+- The **Upgrades** list sells ten one-time global upgrades, owned for
+  the rest of the run: Heavy Caliber (+25% direct damage, 150),
+  Rapid Cycling (20% faster fire, 180), Long Barrels (+15% range, 140),
+  Deep Freeze (Frost slows far harder and 50% longer, 120),
+  Cluster Shells (Cannon splash +40%, 160), Napalm Mix (burn +60%
+  damage and 50% longer, 150), Corrosive Pools (poison +60%, puddles
+  30% wider, 150), Golden Harvest (farms pay +50%, 170), Bounty Board
+  (kill rewards +25%, 160), and Shell Mending (Egg repairs 1 HP after
+  each cleared wave, 200).
 - Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next
   wave, `P` pauses, `F` cycles game speed (1×/2×/4×/8×), and `A` toggles
   auto wave — the next wave starts itself 2 seconds after you clear one.
