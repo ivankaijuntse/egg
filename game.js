@@ -106,6 +106,17 @@ const STATIONS = {
   farm:    { name: "Scrap Farm", icon: "🌾", cost: 100, range: 0, damage: 0, rate: 0,
              projectileSpeed: 0, color: "#d9b45b", income: 20,
              blurb: "Pays scrap after each cleared wave" },
+  /* Fart Gun (board #189), appended after the farm so the existing
+     stations keep hotkeys 1-6; the fart gun is 7. It lobs a puff that
+     bursts into a lingering gas cloud: wider than a poison puddle
+     (78px vs 50px) with a stronger slow than Frost (to 40% speed vs
+     52%), paid for with low gas damage (6/s vs poison's 9/s) that
+     only ticks while an invader stands in the cloud -- no lingering
+     DoT after it leaves, unlike poison, and no cone, unlike flame. */
+  fart:    { name: "Fart Gun", icon: "💨", cost: 95, range: 135, damage: 0, rate: 0.45,
+             projectileSpeed: 260, color: "#a8d94e", cloudRadius: 78, cloudSeconds: 3.5,
+             gasDps: 6, slowFactor: 0.40, slowSeconds: 0.6,
+             blurb: "Blasts stinky gas clouds that slow + choke invaders" },
 };
 
 const ENEMIES = {
@@ -229,6 +240,15 @@ function stationStats(type, level, upgrades) {
     poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.14 * late) * (has("corrosivePools") ? 1.5 : 1)).toFixed(2) : 0,
     poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (has("corrosivePools") ? 2 : 1) * (has("heavyCaliber") ? 1.4 : 1)) : 0,
     poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * secondsScale).toFixed(2) : 0,
+    /* Gas (board #189): damage scales like burn/poison and Heavy
+       Caliber boosts it; cloud size/life scale like a poison pool but
+       Corrosive Pools does not apply (gas is not poison), and Cluster
+       Shells does not widen it (a cloud is not splash). The slow rides
+       the generic slowFactor/slowSeconds fields above, so Deep Freeze
+       strengthens it exactly as it does Frost. */
+    cloudRadius: b.cloudRadius ? Math.round(b.cloudRadius * radiusScale) : 0,
+    cloudSeconds: b.cloudSeconds ? +(b.cloudSeconds * (1 + 0.25 * early + 0.14 * late)).toFixed(2) : 0,
+    gasDps: b.gasDps ? Math.round(b.gasDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
     income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 2 : 1)) : 0,
   });
   stationStatsCache.set(key, stats);
@@ -265,6 +285,8 @@ function nextLevelSummary(type, level, upgrades) {
   if (st.income) return `pays +${st.income} scrap/wave`;
   if (st.poisonDps)
     return `poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`;
+  if (st.gasDps)
+    return `gas ${st.gasDps}/s · cloud ${st.cloudRadius}px for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`;
   return `damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
     (st.splash ? ` · splash ${st.splash}` : "") +
     (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -319,6 +341,37 @@ function applyEffect(enemy, source) {
     enemy.poisonDps = source.poisonDps;
     enemy.poisonTimer = Math.max(enemy.poisonTimer || 0, source.poisonSeconds);
   }
+}
+
+/* Fart Gun gas clouds (board #189). An invader standing in one or
+   more clouds takes the strongest cloud's gas damage once per tick --
+   clouds never stack damage -- and that cloud's slow is refreshed
+   through applyEffect, so the usual slow rules decide gas vs Frost:
+   the stronger slow wins, a weaker one never overwrites or extends
+   it, and boss slow resistance applies to gas exactly as to Frost.
+   Returns the covering cloud's stats, or null outside every cloud. */
+function gasCloudEffect(enemy, clouds) {
+  if (!enemy || enemy.hp <= 0) return null;
+  let best = null;
+  for (const cloud of clouds || []) {
+    const dx = enemy.x - cloud.x, dy = enemy.y - cloud.y;
+    const reach = cloud.radius + (enemy.radius || 0);
+    if (dx * dx + dy * dy <= reach * reach &&
+        (!best || cloud.stats.gasDps > best.gasDps)) best = cloud.stats;
+  }
+  return best;
+}
+
+/* Add a gas cloud, keeping at most `maxPerOwner` active clouds per
+   station (its oldest dissipates first). This bounds cloud count --
+   and the per-substep cloud checks -- no matter how fast a level-10
+   gun blasts at 64x speed, while still letting one gun cover two
+   spots. Returns a new list; other stations' clouds are untouched. */
+function addGasCloud(clouds, cloud, maxPerOwner = 2) {
+  const mine = clouds.filter(c => c.owner === cloud.owner);
+  const drop = mine.length >= maxPerOwner
+    ? new Set(mine.slice(0, mine.length - maxPerOwner + 1)) : new Set();
+  return [...clouds.filter(c => !drop.has(c)), cloud];
 }
 
 function enemyStats(kind, wave) {
@@ -580,7 +633,7 @@ if (typeof module !== "undefined") {
     LANDSCAPES, DEFAULT_LANDSCAPE, getLandscape, pathLengthFor,
     switchLandscape, carriedGroups, takeCarried,
     hasUpgrade, killReward, waveClearRepair,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
@@ -655,7 +708,7 @@ if (typeof document !== "undefined") {
     S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
       over: false, landscape: DEFAULT_LANDSCAPE, stations: [], carried: [],
-      enemies: [], projectiles: [], pools: [], particles: [],
+      enemies: [], projectiles: [], pools: [], clouds: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
       hover: null, selected: null, carryPick: null, time: 0, shake: 0, upgrades: [] };
     if (saved) {
@@ -719,7 +772,7 @@ if (typeof document !== "undefined") {
       S.stations = next.stations;
       S.carried = next.carried;
       S.selected = null; S.carryPick = null;
-      S.projectiles = []; S.pools = [];
+      S.projectiles = []; S.pools = []; S.clouds = [];
       S.autoTimer = null;
       setStatus(`Moved to ${land.name}. ${S.carried.length} station${S.carried.length === 1 ? "" : "s"} carried over — ` +
         `place ${S.carried.length === 1 ? "it" : "them"} free from Carried stations below, then start wave ${S.wave + 1}. ` +
@@ -856,6 +909,8 @@ if (typeof document !== "undefined") {
         ? `Pays +${st.income} scrap after each cleared wave · no attack`
         : st.poisonDps
           ? `Poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`
+          : st.gasDps
+            ? `Gas ${st.gasDps}/s in a ${st.cloudRadius}px cloud for ${st.cloudSeconds}s · slows to ${Math.round(st.slowFactor * 100)}% speed · range ${st.range} · ${st.rate}/s`
           : `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
             (st.splash ? ` · splash ${st.splash}` : "") +
             (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
@@ -1061,6 +1116,16 @@ if (typeof document !== "undefined") {
     }
     S.pools = S.pools.filter(p => p.life > 0);
 
+    /* Gas clouds choke + slow anything standing in them; the damage
+       stops the moment an invader leaves (no lingering DoT). */
+    for (const cloud of S.clouds) cloud.life -= dt;
+    S.clouds = S.clouds.filter(c => c.life > 0);
+    for (const e of S.enemies) {
+      const gas = gasCloudEffect(e, S.clouds);
+      e.inGas = !!gas;
+      if (gas) damage(e, gas.gasDps * dt, gas);
+    }
+
     for (const e of S.enemies) {
       if (e.slowTimer > 0) { e.slowTimer -= dt; if (e.slowTimer <= 0) e.slowFactor = 1; }
       /* Burning and poison tick down even after leaving the source. */
@@ -1107,6 +1172,13 @@ if (typeof document !== "undefined") {
                 life: 0.25 + Math.random() * 0.2, color: Math.random() < 0.5 ? "#ff8c42" : "#ffc857",
                 r: 3 + Math.random() * 4 });
             }
+          } else if (st.gasDps) {
+            /* Fart Gun: lob a puff at where the target is now; it
+               bursts into a gas cloud there (see projectile landing). */
+            s.puffUntil = S.time + 0.25;
+            S.projectiles.push({ x: s.x, y: s.y, tx: target.x, ty: target.y, target: null,
+              stats: st, speed: st.projectileSpeed, color: st.color, owner: s });
+            burst(s.x + Math.cos(s.angle) * 22, s.y + Math.sin(s.angle) * 22, "#a8d94e", 6);
           } else if (st.poisonDps) {
             /* Poison: lob a glob at where the target is now; it lands as
                a puddle there even if the target has moved on or died. */
@@ -1127,7 +1199,14 @@ if (typeof document !== "undefined") {
       const step = p.speed * dt;
       if (d <= Math.max(step, 6)) {
         p.done = true;
-        if (p.stats.poolRadius) {
+        if (p.stats.cloudRadius) {
+          S.clouds = addGasCloud(S.clouds, { x: p.tx, y: p.ty,
+            radius: p.stats.cloudRadius, life: p.stats.cloudSeconds,
+            maxLife: p.stats.cloudSeconds, stats: p.stats, owner: p.owner,
+            seed: Math.random() * 10 });
+          burst(p.tx, p.ty, "#a8d94e", 14);
+          floater(p.tx, p.ty - 24, "💨", "#a8d94e");
+        } else if (p.stats.poolRadius) {
           S.pools.push({ x: p.tx, y: p.ty, radius: p.stats.poolRadius,
             life: p.stats.poolSeconds, maxLife: p.stats.poolSeconds, stats: p.stats });
           burst(p.tx, p.ty, p.color, 10);
@@ -1187,6 +1266,7 @@ if (typeof document !== "undefined") {
     if (s.type === "cannon") ctx.fillRect(6, -6, 26, 12);
     else if (s.type === "blaster") { ctx.fillRect(8, -3, 24, 6); }
     else if (s.type === "flame") { ctx.fillRect(6, -4, 22, 8); ctx.fillRect(24, -6, 6, 12); }
+    else if (s.type === "fart") { ctx.fillRect(8, -5, 20, 10); ctx.beginPath(); ctx.arc(30, 0, 7, 0, Math.PI * 2); ctx.fill(); }
     ctx.rotate(-(s.angle || 0));
     ctx.fillStyle = st.color;
     if (s.type === "farm") {
@@ -1215,6 +1295,15 @@ if (typeof document !== "undefined") {
       for (const [dx, dy, r] of [[-5, 2, 3], [4, 8, 2.2], [2, -2, 1.8]]) {
         ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
       }
+    } else if (s.type === "fart") {
+      /* Round green gas tank with stink bubbles. */
+      ctx.beginPath(); ctx.arc(0, 2, 15, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#6f9c2e";
+      for (const [dx, dy, r] of [[-6, -3, 4], [5, 6, 3.2], [6, -6, 2.6], [-3, 9, 2.4]]) {
+        ctx.beginPath(); ctx.arc(dx, dy, r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = "rgb(255 255 255 / .55)";
+      ctx.beginPath(); ctx.arc(-5, -5, 3, 0, Math.PI * 2); ctx.fill();
     } else if (s.type === "frost") {
       ctx.beginPath();
       ctx.moveTo(0, -20); ctx.lineTo(13, 0); ctx.lineTo(0, 20); ctx.lineTo(-13, 0);
@@ -1346,6 +1435,26 @@ if (typeof document !== "undefined") {
       }
     }
 
+    /* Fart Gun gas clouds: comic green puffs that swell, wobble and
+       fade out. Drawn over the path, under the invaders. */
+    for (const cloud of S.clouds) {
+      const fade = Math.min(1, cloud.life / 1, (cloud.maxLife - cloud.life) / 0.25 + 0.2);
+      for (let i = 0; i < 7; i++) {
+        const a = cloud.seed + i * 2.4 + Math.sin(S.time * 1.5 + i) * 0.25;
+        const d = cloud.radius * (i === 0 ? 0 : 0.55);
+        const px = cloud.x + Math.cos(a) * d;
+        const py = cloud.y + Math.sin(a) * d * 0.72 - Math.sin(S.time * 2 + i * 1.3) * 3;
+        const pr = cloud.radius * (i === 0 ? 0.62 : 0.42) *
+          (1 + Math.sin(S.time * 2.4 + i * 1.7 + cloud.seed) * 0.08);
+        ctx.fillStyle = `rgb(140 200 70 / ${0.30 * fade})`;
+        ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = `rgb(190 235 120 / ${0.35 * fade})`;
+      ctx.beginPath();
+      ctx.ellipse(cloud.x, cloud.y, cloud.radius * 0.5, cloud.radius * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     /* Flamethrower spray while it is firing. */
     for (const s of S.stations) {
       if (s.type !== "flame" || !s.flameUntil || S.time > s.flameUntil) continue;
@@ -1412,6 +1521,10 @@ if (typeof document !== "undefined") {
       if (e.poisonTimer > 0) {
         ctx.fillStyle = "rgb(110 220 110 / .4)";
         ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.2, e.radius * 0.95, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      if (e.inGas) {
+        ctx.fillStyle = "rgb(150 215 80 / .45)";
+        ctx.beginPath(); ctx.ellipse(0, 0, e.radius * 1.25, e.radius, 0, 0, Math.PI * 2); ctx.fill();
       }
       if (e.burnTimer > 0) {
         ctx.fillStyle = `rgb(255 ${120 + Math.round(Math.sin(S.time * 18 + e.seed) * 50)} 40 / .55)`;

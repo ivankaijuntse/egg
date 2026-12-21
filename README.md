@@ -100,3 +100,11 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > hit harder: damage ×1.6 and fire rate +15% per level, and Frost's
 > slow itself strengthens every level. Old saves keep working, and
 > upgrades you already bought apply at the new strength.
+
+> Update (2026-12-20, board #189): a seventh station, the **Fart Gun**
+> (95 scrap, key 7) — blasts lingering green gas clouds that slow
+> invaders to 40% speed and choke them for 6 damage/s while they
+> stand inside (the damage stops when they leave, unlike Poison).
+> Wider and slower-acting than Frost/Poison, weaker damage: park it
+> on a bend where invaders bunch up. Upgradeable to level 10 like
+> every station; old saves keep working.
