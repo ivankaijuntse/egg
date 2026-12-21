@@ -855,3 +855,38 @@ why — other agents and accounts start cold from this repo.
   100 bonus = 120. Verified: `node --test` (count in PR), new test
   pins 0/1/2 farms, per-farm rounding, level-flatness, no-recursion
   base, and the Golden Harvest / Bounty Board interaction.
+- 2026-12-20: Global upgrades get levels (board #221, owner dispatch
+  "Make upgrade more expensive, better, and have levels"; base
+  ee355f1, after #190 scrap-farm 20% merged). Every one of the twenty
+  globals is now leveled: level 1 is exactly the old one-time effect
+  at 1.25x the old price (`UPGRADES[id].cost` is now that old price,
+  the base; `globalUpgradeCost(id, level)` prices the next level,
+  x1.6 per level rounded to 10, null at MAX), each further level
+  stacks a stronger effect, and maxing is a late-game sink (max-5
+  total ~19.8x the old price, e.g. Heavy Caliber 190/300/480/770/1230
+  = 2970 for +200% damage vs old 150 for +40%; max-3 ~6.5x, e.g.
+  Lucky Shells 300/480/770 = 1550 for 45% crit x5 vs old 240 for 25%
+  x3). Caps: the first ten (smooth stat multipliers) cap at level 5,
+  the second ten (mechanics with hard ceilings -- crit chance, sell
+  fraction capped at 98%, discount capped at 40% off, interest
+  capped at 15%/225) cap at level 3. Effects scale through the same
+  generic helpers/fields as before (`stationStats` stat fields,
+  `killReward`, `modifiedDamage`, `waveClearRepair`, `maxLives`
+  +5/level, `interestPayout`, `assemblyFactor`, `sellValue`), so
+  laser/fart/missile inherit leveled effects with no special-casing;
+  the economy rule is unchanged (Bounty/Golden Harvest/interest/farm
+  20% still never multiply each other; discount+salvage at MAX still
+  cannot mint because sell derives from discounted invested).
+  Sidebar cards show `Lv n/max`, current and next effect
+  (`upgradeEffectText(id, level)`, pinned against the formulas in
+  tests), next price, and a MAX state. Save format: owned levels are
+  repeats in the existing additive `upgrades` list (still v1), so a
+  pre-level save's unique ids load as level 1 each (no lost
+  purchases, no free maxing), repeats over an upgrade's maxLevel are
+  rejected never clamped, the lives cap follows the Reinforced Shell
+  level (20/25/30/35), and an old client rejects a leveled save
+  (duplicate ids) instead of misreading it. Tier B (save parsing).
+  Verified: `node --test` (count in PR; new tests pin caps, escalating
+  costs, level-1 = old effect, MAX stronger incl. laser/missile/fart,
+  no-mint at MAX, old-save migration, over-cap/tampered rejection),
+  headless Chrome buys a card to MAX and renders Lv/MAX states.

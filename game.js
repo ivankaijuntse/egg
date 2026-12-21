@@ -171,8 +171,20 @@ const ENEMIES = {
             slowResist: 0.75, boss: true, label: "BIG BOSS" },
 };
 
-/* Twenty one-time global upgrades, bought with scrap from the sidebar.
-   Each is owned for the rest of the run (and saved with it); effects
+/* Twenty leveled global upgrades (board #221), bought with scrap from
+   the sidebar. Level 1 is exactly the old one-time effect, priced 25%
+   above the old one-time price (`cost` below is that old price, kept
+   as the base); each further level costs x1.6 the previous and stacks
+   a stronger effect, so maxing one is a late-game scrap sink (max-5
+   total ~19.8x the old price, max-3 ~6.5x) and a maxed upgrade is
+   clearly stronger than the old one-time version. The first ten are
+   smooth stat multipliers and cap at level 5; the second ten are
+   mechanics with hard ceilings (crit chance, sell fraction, discount,
+   interest) and cap at level 3 so they cannot break those ceilings.
+   Owned levels are saved as repeats in the `upgrades` list, so an old
+   save's unique ids load as level 1 each (no lost purchases, no free
+   maxing) and an old client rejects a leveled save instead of
+   misreading it. Effects
    apply through stationStats / killReward / waveClearRepair and the
    other pure helpers below so they stay testable. Costs sit above a
    single station upgrade because they affect every station of the
@@ -192,25 +204,25 @@ const ENEMIES = {
    computed from kill rewards actually paid (post-Bounty) without
    Golden Harvest applied to it, so no bonus is counted twice. */
 const UPGRADES = {
-  heavyCaliber:  { name: "Heavy Caliber", icon: "🎯", cost: 150,
+  heavyCaliber:  { name: "Heavy Caliber", icon: "🎯", cost: 150, maxLevel: 5,
                    blurb: "All stations deal +40% damage" },
-  rapidCycling:  { name: "Rapid Cycling", icon: "⚙️", cost: 180,
+  rapidCycling:  { name: "Rapid Cycling", icon: "⚙️", cost: 180, maxLevel: 5,
                    blurb: "All stations fire 35% faster" },
-  longBarrels:   { name: "Long Barrels", icon: "🔭", cost: 140,
+  longBarrels:   { name: "Long Barrels", icon: "🔭", cost: 140, maxLevel: 5,
                    blurb: "All stations gain +25% range" },
-  deepFreeze:    { name: "Deep Freeze", icon: "🧊", cost: 120,
+  deepFreeze:    { name: "Deep Freeze", icon: "🧊", cost: 120, maxLevel: 5,
                    blurb: "Slows bite far harder and last twice as long" },
-  clusterShells: { name: "Cluster Shells", icon: "💥", cost: 140,
+  clusterShells: { name: "Cluster Shells", icon: "💥", cost: 140, maxLevel: 5,
                    blurb: "Splash radius +75%" },
-  napalm:        { name: "Napalm Mix", icon: "🛢️", cost: 150,
+  napalm:        { name: "Napalm Mix", icon: "🛢️", cost: 150, maxLevel: 5,
                    blurb: "Burning deals double damage, 75% longer" },
-  corrosivePools:{ name: "Corrosive Pools", icon: "🧪", cost: 150,
+  corrosivePools:{ name: "Corrosive Pools", icon: "🧪", cost: 150, maxLevel: 5,
                    blurb: "Poison deals double damage, puddles 50% wider and longer" },
-  goldenHarvest: { name: "Golden Harvest", icon: "🌻", cost: 170,
+  goldenHarvest: { name: "Golden Harvest", icon: "🌻", cost: 170, maxLevel: 5,
                    blurb: "Scrap Farm flat payout doubles each wave" },
-  bountyBoard:   { name: "Bounty Board", icon: "📜", cost: 160,
+  bountyBoard:   { name: "Bounty Board", icon: "📜", cost: 160, maxLevel: 5,
                    blurb: "Kill rewards pay +40% scrap" },
-  shellMending:  { name: "Shell Mending", icon: "🩹", cost: 180,
+  shellMending:  { name: "Shell Mending", icon: "🩹", cost: 180, maxLevel: 5,
                    blurb: "Egg repairs 2 HP after each cleared wave" },
   /* Second ten (board #194): distinct mechanics, not stat duplicates
      of the first ten. Damage modifiers stack multiplicatively in
@@ -224,44 +236,96 @@ const UPGRADES = {
      interest. Efficient Assembly + Salvage Crews cannot mint scrap:
      sell value derives from the discounted invested total, so
      selling always returns less than the discounted price paid. */
-  luckyShells:   { name: "Lucky Shells", icon: "🍀", cost: 240,
+  luckyShells:   { name: "Lucky Shells", icon: "🍀", cost: 240, maxLevel: 3,
                    blurb: "Direct hits have a 25% chance to crit for triple damage" },
-  finishingBlow: { name: "Finishing Blow", icon: "🗡️", cost: 260,
+  finishingBlow: { name: "Finishing Blow", icon: "🗡️", cost: 260, maxLevel: 3,
                    blurb: "Invaders below 30% HP take triple damage" },
-  giantSlayer:   { name: "Giant Slayer", icon: "🐉", cost: 220,
+  giantSlayer:   { name: "Giant Slayer", icon: "🐉", cost: 220, maxLevel: 3,
                    blurb: "Bosses take +75% damage from everything" },
-  exposedWeakness:{ name: "Exposed Weakness", icon: "🔍", cost: 230,
+  exposedWeakness:{ name: "Exposed Weakness", icon: "🔍", cost: 230, maxLevel: 3,
                    blurb: "Slowed, burning or poisoned invaders take +30% damage" },
-  staticDischarge:{ name: "Static Discharge", icon: "⚡", cost: 230,
+  staticDischarge:{ name: "Static Discharge", icon: "⚡", cost: 230, maxLevel: 3,
                    blurb: "Dying invaders arc 15% of their max HP to a neighbour" },
-  acceleratedRounds:{ name: "Accelerated Rounds", icon: "🚀", cost: 180,
+  acceleratedRounds:{ name: "Accelerated Rounds", icon: "🚀", cost: 180, maxLevel: 3,
                    blurb: "Projectiles fly twice as fast" },
-  efficientAssembly:{ name: "Efficient Assembly", icon: "🏭", cost: 220,
+  efficientAssembly:{ name: "Efficient Assembly", icon: "🏭", cost: 220, maxLevel: 3,
                    blurb: "Building and upgrading stations costs 20% less" },
-  salvageCrews:  { name: "Salvage Crews", icon: "♻️", cost: 150,
+  salvageCrews:  { name: "Salvage Crews", icon: "♻️", cost: 150, maxLevel: 3,
                    blurb: "Stations sell for 90% of what you put in" },
-  scrapBank:     { name: "Scrap Bank", icon: "🏦", cost: 240,
+  scrapBank:     { name: "Scrap Bank", icon: "🏦", cost: 240, maxLevel: 3,
                    blurb: "Earn 5% interest (up to 75) on banked scrap each cleared wave" },
-  reinforcedShell:{ name: "Reinforced Shell", icon: "🛡️", cost: 260,
+  reinforcedShell:{ name: "Reinforced Shell", icon: "🛡️", cost: 260, maxLevel: 3,
                    blurb: "Egg gains +5 max HP and repairs 5 HP now" },
 };
 function hasUpgrade(upgrades, id) {
   return !!upgrades && upgrades.includes(id);
 }
+/* Owned level of a global upgrade: repeats in the list are levels,
+   so old saves (unique ids) read as level 1. Unknown ids are 0. */
+function upgradeLevel(upgrades, id) {
+  if (!upgrades || !Object.hasOwn(UPGRADES, id)) return 0;
+  return upgrades.filter(u => u === id).length;
+}
+/* Price of the next level from `level` (0 = not owned yet), or null
+   at MAX / for an unknown id. Level 1 is 1.25x the old one-time
+   price, each level after that x1.6, rounded to the nearest 10. */
+function globalUpgradeCost(id, level) {
+  if (!Object.hasOwn(UPGRADES, id)) return null;
+  const u = UPGRADES[id];
+  if (!Number.isInteger(level) || level < 0 || level >= u.maxLevel) return null;
+  return Math.round(u.cost * 1.25 * Math.pow(1.6, level) / 10) * 10;
+}
+/* Total scrap to take an upgrade from nothing to MAX. */
+function globalUpgradeTotalCost(id) {
+  if (!Object.hasOwn(UPGRADES, id)) return null;
+  let total = 0;
+  for (let l = 0; l < UPGRADES[id].maxLevel; l++) total += globalUpgradeCost(id, l);
+  return total;
+}
+/* One-line effect of an upgrade AT `level` (level >= 1), for the
+   sidebar card's current/next preview. Percentages mirror the effect
+   formulas below; tests pin both against each other. */
+function upgradeEffectText(id, level) {
+  const pct = x => `${Math.round(x * 100)}%`;
+  switch (id) {
+    case "heavyCaliber": return `all stations +${pct(0.4 * level)} damage`;
+    case "rapidCycling": return `all stations fire ${pct(0.35 * level)} faster`;
+    case "longBarrels": return `all stations +${pct(0.25 * level)} range`;
+    case "deepFreeze": return `slows bite to x${(0.65 * Math.pow(0.88, level - 1)).toFixed(2)} speed, last x${(2 * Math.pow(1.3, level - 1)).toFixed(1)} as long`;
+    case "clusterShells": return `splash radius +${pct(0.75 + 0.35 * (level - 1))}`;
+    case "napalm": return `burning x${(2 + 0.75 * (level - 1))} damage, +${pct(0.75 + 0.35 * (level - 1))} longer`;
+    case "corrosivePools": return `poison x${(2 + 0.75 * (level - 1))} damage, puddles +${pct(0.5 + 0.25 * (level - 1))} wider and longer`;
+    case "goldenHarvest": return `Scrap Farm flat payout x${(2 + 0.75 * (level - 1))} each wave`;
+    case "bountyBoard": return `kill rewards pay +${pct(0.4 + 0.25 * (level - 1))} scrap`;
+    case "shellMending": return `Egg repairs ${2 * level} HP after each cleared wave`;
+    case "luckyShells": return `direct hits ${pct(0.25 + 0.1 * (level - 1))} crit for x${2 + level} damage`;
+    case "finishingBlow": return `invaders below ${pct(0.3 + 0.1 * (level - 1))} HP take x${2 + level} damage`;
+    case "giantSlayer": return `bosses take +${pct(0.75 * level)} damage from everything`;
+    case "exposedWeakness": return `slowed, burning or poisoned invaders take +${pct(0.3 * level)} damage`;
+    case "staticDischarge": return `dying invaders arc ${pct(0.15 * level)} of their max HP to a neighbour`;
+    case "acceleratedRounds": return `projectiles fly x${1 + level} as fast`;
+    case "efficientAssembly": return `building and upgrading stations costs ${pct(0.2 + 0.1 * (level - 1))} less`;
+    case "salvageCrews": return `stations sell for ${pct(0.9 + 0.04 * (level - 1))} of what you put in`;
+    case "scrapBank": return `earn ${pct(0.05 * level)} interest (up to ${75 * level}) on banked scrap each cleared wave`;
+    case "reinforcedShell": return `Egg +${5 * level} max HP, repairs 5 HP per level bought`;
+    default: return "";
+  }
+}
 /* Scrap paid for a kill, with the Bounty Board bonus when owned. */
 function killReward(reward, upgrades) {
-  return hasUpgrade(upgrades, "bountyBoard") ? Math.round(reward * 1.4) : reward;
+  const l = upgradeLevel(upgrades, "bountyBoard");
+  return l ? Math.round(reward * (1.4 + 0.25 * (l - 1))) : reward;
 }
-/* Egg max HP: 20, or 25 with Reinforced Shell (which also repairs
-   5 on purchase, in the buy handler). */
+/* Egg max HP: 20, +5 per Reinforced Shell level (each level also
+   repairs 5 on purchase, in the buy handler). */
 function maxLives(upgrades) {
-  return hasUpgrade(upgrades, "reinforcedShell") ? 25 : 20;
+  return 20 + 5 * upgradeLevel(upgrades, "reinforcedShell");
 }
-/* Egg HP after a cleared wave: Shell Mending repairs 2, never past
+/* Egg HP after a cleared wave: Shell Mending repairs 2/level, never past
    the Egg's max HP. */
 function waveClearRepair(lives, upgrades) {
-  return hasUpgrade(upgrades, "shellMending")
-    ? Math.min(maxLives(upgrades), lives + 2) : lives;
+  const l = upgradeLevel(upgrades, "shellMending");
+  return l ? Math.min(maxLives(upgrades), lives + 2 * l) : lives;
 }
 /* Damage actually dealt to an enemy, with the board #194 modifiers.
    All of them key off generic enemy state (boss flag, hp fraction,
@@ -274,14 +338,18 @@ function waveClearRepair(lives, upgrades) {
 function modifiedDamage(amount, enemy, upgrades, opts = {}) {
   if (!(amount > 0)) return amount;
   let mult = 1;
-  if (hasUpgrade(upgrades, "exposedWeakness") &&
-      (enemy.slowTimer > 0 || enemy.burnTimer > 0 || enemy.poisonTimer > 0))
-    mult *= 1.3;
-  if (hasUpgrade(upgrades, "giantSlayer") && enemy.boss) mult *= 1.75;
-  if (hasUpgrade(upgrades, "finishingBlow") && enemy.maxHp > 0 &&
-      enemy.hp <= enemy.maxHp * 0.3) mult *= 3;
-  if (hasUpgrade(upgrades, "luckyShells") && opts.direct &&
-      (opts.roll === undefined ? 1 : opts.roll) < 0.25) mult *= 3;
+  const exposed = upgradeLevel(upgrades, "exposedWeakness");
+  if (exposed && (enemy.slowTimer > 0 || enemy.burnTimer > 0 || enemy.poisonTimer > 0))
+    mult *= 1 + 0.3 * exposed;
+  const giant = upgradeLevel(upgrades, "giantSlayer");
+  if (giant && enemy.boss) mult *= 1 + 0.75 * giant;
+  const finishing = upgradeLevel(upgrades, "finishingBlow");
+  if (finishing && enemy.maxHp > 0 &&
+      enemy.hp <= enemy.maxHp * (0.3 + 0.1 * (finishing - 1))) mult *= 2 + finishing;
+  const lucky = upgradeLevel(upgrades, "luckyShells");
+  if (lucky && opts.direct &&
+      (opts.roll === undefined ? 1 : opts.roll) < 0.25 + 0.1 * (lucky - 1))
+    mult *= 2 + lucky;
   return amount * mult;
 }
 /* Bulwark armor (board #184): a discrete direct hit loses `armor`
@@ -301,8 +369,7 @@ function armoredDamage(amount, enemy, direct) {
    so it clears packs without chaining across the map. */
 const DISCHARGE_RANGE = 110;
 function dischargeDamage(enemy, upgrades) {
-  return hasUpgrade(upgrades, "staticDischarge")
-    ? Math.round((enemy.maxHp || 0) * 0.15) : 0;
+  return Math.round((enemy.maxHp || 0) * 0.15 * upgradeLevel(upgrades, "staticDischarge"));
 }
 function chainTarget(enemies, from, range = DISCHARGE_RANGE) {
   let target = null, best = Infinity;
@@ -317,13 +384,19 @@ function chainTarget(enemies, from, range = DISCHARGE_RANGE) {
    hoarding never out-earns building. Computed before the wave bonus
    and farm payout are added (see the economy rule at UPGRADES). */
 function interestPayout(scrap, upgrades) {
-  return hasUpgrade(upgrades, "scrapBank") && scrap > 0
-    ? Math.min(75, Math.floor(scrap * 0.05)) : 0;
+  const l = upgradeLevel(upgrades, "scrapBank");
+  return l && scrap > 0 ? Math.min(75 * l, Math.floor(scrap * 0.05 * l)) : 0;
+}
+/* Efficient Assembly price factor: 20% off at level 1, +10 points
+   per level to 40% off at level 3. Sell value derives from the
+   discounted invested total, so this can never mint scrap. */
+function assemblyFactor(upgrades) {
+  const l = upgradeLevel(upgrades, "efficientAssembly");
+  return l ? 1 - (0.2 + 0.1 * (l - 1)) : 1;
 }
 /* Build price of a station, with the Efficient Assembly discount. */
 function buildCost(type, upgrades) {
-  const cost = STATIONS[type].cost;
-  return hasUpgrade(upgrades, "efficientAssembly") ? Math.round(cost * 0.8) : cost;
+  return Math.round(STATIONS[type].cost * assemblyFactor(upgrades));
 }
 
 function tileKey(col, row) { return col + "," + row; }
@@ -366,24 +439,27 @@ function stationStats(type, level, upgrades) {
   const damageScale = Math.pow(1.6, k);
   const radiusScale = 1 + 0.15 * early + 0.10 * late;
   const secondsScale = 1 + 0.3 * early + 0.14 * late;
-  const has = id => owned.includes(id);
+  const lvl = id => owned.filter(u => u === id).length;
+  const heavy = 1 + 0.4 * lvl("heavyCaliber");
+  const rapid = 1 + 0.35 * lvl("rapidCycling");
+  const deep = lvl("deepFreeze"), napalmL = lvl("napalm"), corrosive = lvl("corrosivePools");
   const stats = Object.freeze({
     ...b,
     level,
-    damage: Math.round(b.damage * damageScale * (has("heavyCaliber") ? 1.4 : 1)),
-    range: Math.round(b.range * (1 + 0.09 * early + 0.05 * late) * (has("longBarrels") ? 1.25 : 1)),
-    rate: +(b.rate * (1 + 0.15 * k) * (has("rapidCycling") ? 1.35 : 1)).toFixed(2),
+    damage: Math.round(b.damage * damageScale * heavy),
+    range: Math.round(b.range * (1 + 0.09 * early + 0.05 * late) * (1 + 0.25 * lvl("longBarrels"))),
+    rate: +(b.rate * (1 + 0.15 * k) * rapid).toFixed(2),
     projectileSpeed: b.projectileSpeed
-      ? Math.round(b.projectileSpeed * (has("acceleratedRounds") ? 2 : 1)) : 0,
-    splash: b.splash ? Math.round(b.splash * radiusScale * (has("clusterShells") ? 1.75 : 1)) : 0,
-    slowFactor: b.slowFactor ? +(b.slowFactor * Math.pow(0.96, k) * (has("deepFreeze") ? 0.65 : 1)).toFixed(3) : b.slowFactor,
-    slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (has("deepFreeze") ? 2 : 1)).toFixed(2) : 0,
+      ? Math.round(b.projectileSpeed * (1 + lvl("acceleratedRounds"))) : 0,
+    splash: b.splash ? Math.round(b.splash * radiusScale * (lvl("clusterShells") ? 1.75 + 0.35 * (lvl("clusterShells") - 1) : 1)) : 0,
+    slowFactor: b.slowFactor ? +(b.slowFactor * Math.pow(0.96, k) * (deep ? 0.65 * Math.pow(0.88, deep - 1) : 1)).toFixed(3) : b.slowFactor,
+    slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (deep ? 2 * Math.pow(1.3, deep - 1) : 1)).toFixed(2) : 0,
     cone: b.cone ? +(b.cone * (1 + 0.1 * early + 0.08 * late)).toFixed(2) : 0,
-    burnDps: b.burnDps ? Math.round(b.burnDps * damageScale * (has("napalm") ? 2 : 1) * (has("heavyCaliber") ? 1.4 : 1)) : 0,
-    burnSeconds: b.burnSeconds ? +(b.burnSeconds * secondsScale * (has("napalm") ? 1.75 : 1)).toFixed(2) : 0,
-    poolRadius: b.poolRadius ? Math.round(b.poolRadius * radiusScale * (has("corrosivePools") ? 1.5 : 1)) : 0,
-    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.14 * late) * (has("corrosivePools") ? 1.5 : 1)).toFixed(2) : 0,
-    poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (has("corrosivePools") ? 2 : 1) * (has("heavyCaliber") ? 1.4 : 1)) : 0,
+    burnDps: b.burnDps ? Math.round(b.burnDps * damageScale * (napalmL ? 2 + 0.75 * (napalmL - 1) : 1) * heavy) : 0,
+    burnSeconds: b.burnSeconds ? +(b.burnSeconds * secondsScale * (napalmL ? 1.75 + 0.35 * (napalmL - 1) : 1)).toFixed(2) : 0,
+    poolRadius: b.poolRadius ? Math.round(b.poolRadius * radiusScale * (corrosive ? 1.5 + 0.25 * (corrosive - 1) : 1)) : 0,
+    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.14 * late) * (corrosive ? 1.5 + 0.25 * (corrosive - 1) : 1)).toFixed(2) : 0,
+    poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (corrosive ? 2 + 0.75 * (corrosive - 1) : 1) * heavy) : 0,
     poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * secondsScale).toFixed(2) : 0,
     /* Gas (board #189): damage scales like burn/poison and Heavy
        Caliber boosts it; cloud size/life scale like a poison pool but
@@ -393,8 +469,8 @@ function stationStats(type, level, upgrades) {
        strengthens it exactly as it does Frost. */
     cloudRadius: b.cloudRadius ? Math.round(b.cloudRadius * radiusScale) : 0,
     cloudSeconds: b.cloudSeconds ? +(b.cloudSeconds * (1 + 0.25 * early + 0.14 * late)).toFixed(2) : 0,
-    gasDps: b.gasDps ? Math.round(b.gasDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
-    income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 2 : 1)) : 0,
+    gasDps: b.gasDps ? Math.round(b.gasDps * damageScale * heavy) : 0,
+    income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (lvl("goldenHarvest") ? 2 + 0.75 * (lvl("goldenHarvest") - 1) : 1)) : 0,
     /* Laser beam: damage scales per level and with Heavy Caliber like
        the burn/poison DoTs; Rapid Cycling shortens the ramp (the beam
        has no fire rate to raise); range uses the generic scaling and
@@ -404,9 +480,9 @@ function stationStats(type, level, upgrades) {
        fields, so Heavy Caliber, Rapid Cycling, Long Barrels, Cluster
        Shells and Accelerated Rounds all apply with no special case. */
     missile: !!b.missile,
-    beamDps: b.beamDps ? Math.round(b.beamDps * damageScale * (has("heavyCaliber") ? 1.4 : 1)) : 0,
+    beamDps: b.beamDps ? Math.round(b.beamDps * damageScale * heavy) : 0,
     rampMax: b.rampMax || 0,
-    rampSeconds: b.rampSeconds ? +(b.rampSeconds / (has("rapidCycling") ? 1.35 : 1)).toFixed(3) : 0,
+    rampSeconds: b.rampSeconds ? +(b.rampSeconds / rapid).toFixed(3) : 0,
   });
   stationStatsCache.set(key, stats);
   return stats;
@@ -451,7 +527,7 @@ function inFlameCone(sx, sy, angle, ex, ey, range, cone) {
 function upgradeCost(type, level, upgrades) {
   if (level >= MAX_LEVEL) return null;
   const cost = Math.round(STATIONS[type].cost * 0.9 * level / 5) * 5;
-  return hasUpgrade(upgrades, "efficientAssembly") ? Math.round(cost * 0.8) : cost;
+  return Math.round(cost * assemblyFactor(upgrades));
 }
 
 /* One-line preview of what the next level buys, for the pop-out menu;
@@ -475,7 +551,8 @@ function nextLevelSummary(type, level, upgrades) {
 }
 
 function sellValue(invested, upgrades) {
-  return Math.floor(invested * (hasUpgrade(upgrades, "salvageCrews") ? 0.9 : 0.7));
+  const l = upgradeLevel(upgrades, "salvageCrews");
+  return Math.floor(invested * (l ? 0.9 + 0.04 * (l - 1) : 0.7));
 }
 
 /* "First" targeting: the living enemy furthest along the path within
@@ -843,19 +920,21 @@ function parseSave(json) {
   const wave = int(d.wave, 0, 1e6), score = int(d.score, 0, 1e12);
   if (scrap === null || wave === null || score === null) return null;
   /* Global upgrades are an additive field: saves from before they
-     existed have no `upgrades` and load with none owned. When present
-     it must be a duplicate-free list of known upgrade ids (hasOwn, so
-     prototype keys are rejected like station types). Parsed before
-     lives/stations because Reinforced Shell raises the lives cap to
-     25 and Efficient Assembly lowers the derived invested total;
-     lives above 20 without Reinforced Shell are still rejected. */
+     existed have no `upgrades` and load with none owned; saves from
+     before levels (board #221) list each id once and load as level 1
+     each. Repeats are levels, capped per upgrade at its maxLevel --
+     over-cap repeats, unknown ids and prototype keys (hasOwn) are
+     rejected, never clamped. Parsed before lives/stations because
+     Reinforced Shell raises the lives cap (+5/level) and Efficient
+     Assembly lowers the derived invested total; lives above the cap
+     for the owned Reinforced Shell level are still rejected. */
   const upgrades = [];
   if (d.upgrades !== undefined) {
-    if (!Array.isArray(d.upgrades) || d.upgrades.length > Object.keys(UPGRADES).length)
-      return null;
+    const cap = Object.values(UPGRADES).reduce((n, u) => n + u.maxLevel, 0);
+    if (!Array.isArray(d.upgrades) || d.upgrades.length > cap) return null;
     for (const id of d.upgrades) {
       if (typeof id !== "string" || !Object.hasOwn(UPGRADES, id) ||
-          upgrades.includes(id)) return null;
+          upgradeLevel(upgrades, id) >= UPGRADES[id].maxLevel) return null;
       upgrades.push(id);
     }
   }
@@ -923,7 +1002,7 @@ if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
     LANDSCAPES, DEFAULT_LANDSCAPE, getLandscape, pathLengthFor,
     switchLandscape, carriedGroups, takeCarried,
-    hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage, armoredDamage,
+    hasUpgrade, upgradeLevel, globalUpgradeCost, globalUpgradeTotalCost, upgradeEffectText, killReward, waveClearRepair, maxLives, modifiedDamage, armoredDamage,
     DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
     canPlaceTile, stationStats, farmIncome, FARM_WAVE_BONUS_RATE, farmWaveBonus, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, laserTarget, laserBeamDps, laserBeamDamage, homingStep, missileSplashDamage, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
@@ -1112,20 +1191,24 @@ if (typeof document !== "undefined") {
     }
   }
 
-  /* Global upgrade cards: one-time purchases, owned for the run. */
+  /* Global upgrade cards: leveled purchases (board #221), owned for
+     the run. The card shows current level, the next level's effect
+     and price, and a MAX state; syncUI refreshes all three. */
   const upgradeCards = {};
   for (const [id, u] of Object.entries(UPGRADES)) {
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "station upgrade-card";
     btn.innerHTML = `<span class="icon">${u.icon}</span><span><strong>${u.name}</strong>` +
-      `<small>${u.blurb}</small></span><span class="cost">${u.cost} scrap</span>`;
+      `<small>${u.blurb}</small></span><span class="cost"></span>`;
     btn.addEventListener("click", () => {
-      if (S.over || S.upgrades.includes(id) || S.scrap < u.cost) return;
-      S.scrap -= u.cost;
+      const level = upgradeLevel(S.upgrades, id);
+      const cost = globalUpgradeCost(id, level);
+      if (S.over || cost === null || S.scrap < cost) return;
+      S.scrap -= cost;
       S.upgrades.push(id);
       if (id === "reinforcedShell")
         S.lives = Math.min(maxLives(S.upgrades), S.lives + 5);
-      setStatus(`${u.name} bought — ${u.blurb.charAt(0).toLowerCase() + u.blurb.slice(1)}.`);
+      setStatus(`${u.name} level ${level + 1}/${u.maxLevel} bought — ${upgradeEffectText(id, level + 1)}.`);
       saveGame(); syncUI();
     });
     $("upgrades").appendChild(btn);
@@ -1176,10 +1259,18 @@ if (typeof document !== "undefined") {
     }
     syncCarried();
     for (const [id, btn] of Object.entries(upgradeCards)) {
-      const owned = S.upgrades.includes(id);
-      btn.disabled = S.over || owned || S.scrap < UPGRADES[id].cost;
-      btn.setAttribute("aria-pressed", String(owned));
-      btn.querySelector(".cost").textContent = owned ? "Owned" : `${UPGRADES[id].cost} scrap`;
+      const u = UPGRADES[id], level = upgradeLevel(S.upgrades, id);
+      const cost = globalUpgradeCost(id, level);
+      btn.disabled = S.over || cost === null || S.scrap < cost;
+      btn.setAttribute("aria-pressed", String(level > 0));
+      btn.querySelector("strong").textContent =
+        `${u.name} · Lv ${level}/${u.maxLevel}`;
+      btn.querySelector("small").textContent = cost === null
+        ? `MAX — ${upgradeEffectText(id, level)}`
+        : level ? `Now: ${upgradeEffectText(id, level)}. Next: ${upgradeEffectText(id, level + 1)}`
+        : `Lv 1: ${upgradeEffectText(id, 1)}`;
+      btn.querySelector(".cost").textContent =
+        cost === null ? "MAX" : `${cost} scrap`;
     }
     els.start.disabled = S.running || S.over;
     const nextBoss = bossKindForWave(S.wave + 1);
