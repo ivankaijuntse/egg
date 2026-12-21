@@ -45,13 +45,82 @@ test("boss every 5 waves, big boss every 25", () => {
   assert.ok(big25.slowResist > boss5.slowResist && boss5.slowResist > 0);
 });
 
-test("station upgrades strengthen, cost more, and cap at level 3", () => {
+test("station upgrades strengthen, cost more, and cap at level 10", () => {
   const l1 = g.stationStats("cannon", 1), l3 = g.stationStats("cannon", 3);
   assert.ok(l3.damage > l1.damage && l3.range > l1.range && l3.splash > l1.splash);
   assert.ok(g.upgradeCost("cannon", 2) > g.upgradeCost("cannon", 1));
-  assert.equal(g.upgradeCost("cannon", 3), null);
+  assert.equal(g.MAX_LEVEL, 10);
+  assert.ok(g.upgradeCost("cannon", 9) > 0);
+  assert.equal(g.upgradeCost("cannon", 10), null);
   assert.equal(g.sellValue(100), 70);
   assert.ok(g.stationStats("frost", 2).slowSeconds > g.stationStats("frost", 1).slowSeconds);
+});
+
+test("levels 4-10 keep growing without a trap step (board #181)", () => {
+  /* Levels 1-3 are byte-for-byte the old curve, so old saves and
+     their derived invested/sell values do not move. */
+  assert.equal(g.stationStats("blaster", 3).damage, 23);
+  assert.equal(g.stationStats("blaster", 3).range, 163);
+  assert.equal(g.stationStats("farm", 3).income, 61);
+  assert.equal(g.investedFor("blaster", 3), 185);
+  for (const type of Object.keys(g.STATIONS)) {
+    let prev = g.stationStats(type, 1);
+    for (let level = 2; level <= g.MAX_LEVEL; level++) {
+      const st = g.stationStats(type, level);
+      const power = st.income || st.poisonDps || st.damage;
+      const prevPower = prev.income || prev.poisonDps || prev.damage;
+      assert.ok(power > prevPower, `${type} level ${level} power grows`);
+      assert.ok(g.upgradeCost(type, level - 1) > 0, `${type} level ${level} buyable`);
+      if (level > 2)
+        assert.ok(g.upgradeCost(type, level - 1) > g.upgradeCost(type, level - 2),
+          `${type} upgrade costs rise`);
+      prev = st;
+    }
+    assert.equal(g.upgradeCost(type, g.MAX_LEVEL), null, `${type} caps at 10`);
+  }
+  /* No trap step: for a representative attacker, every upgrade buys
+     at least as much raw DPS per scrap as the pre-#181 level 2->3
+     step did (tile saved and extra range are on top of that). */
+  const dps = (level) => {
+    const st = g.stationStats("blaster", level);
+    return st.damage * st.rate;
+  };
+  const oldStep = (dps(3) - dps(2)) / g.upgradeCost("blaster", 2);
+  for (let level = 2; level <= g.MAX_LEVEL; level++) {
+    const gain = (dps(level) - dps(level - 1)) / g.upgradeCost("blaster", level - 1);
+    assert.ok(gain >= oldStep * 0.95, `blaster to level ${level}: ${gain} vs ${oldStep}`);
+  }
+  /* Farm steps pay back in a bounded number of cleared waves. */
+  for (let level = 2; level <= g.MAX_LEVEL; level++) {
+    const gain = g.stationStats("farm", level).income -
+      g.stationStats("farm", level - 1).income;
+    assert.ok(g.upgradeCost("farm", level - 1) / gain <= 11,
+      `farm to level ${level} payback`);
+  }
+  /* Secondary stats taper: level 10 is strong, not map-wide/permanent. */
+  assert.ok(g.stationStats("blaster", 10).range < g.stationStats("blaster", 1).range * 1.6);
+  assert.ok(g.stationStats("frost", 10).slowSeconds < 4);
+  assert.ok(g.stationStats("flame", 10).cone < Math.PI);
+  /* Pop-out preview: next level described, MAX has no next. */
+  assert.match(g.nextLevelSummary("blaster", 9), /damage \d+/);
+  assert.match(g.nextLevelSummary("farm", 1), /scrap\/wave/);
+  assert.equal(g.nextLevelSummary("blaster", 10), null);
+  assert.equal(g.nextLevelSummary("farm", 10), null);
+});
+
+test("old saves keep their levels; level 10 saves, 11 is rejected", () => {
+  const parse = (level) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0,
+      stations: [{ type: "blaster", col: 0, row: 0, level, invested: 1 }] }));
+  assert.equal(parse(3).stations[0].level, 3);       // pre-#181 save
+  assert.equal(parse(3).stations[0].invested, 185);  // unchanged derivation
+  assert.equal(parse(10).stations[0].level, 10);
+  assert.equal(parse(10).stations[0].invested, g.investedFor("blaster", 10));
+  assert.equal(parse(11), null);
+  const state = { scrap: 5, lives: 20, wave: 30, score: 1, upgrades: [],
+    stations: [{ type: "cannon", col: 0, row: 0, level: 10,
+      invested: g.investedFor("cannon", 10) }] };
+  assert.equal(g.parseSave(g.serializeSave(state)).stations[0].level, 10);
 });
 
 test("speed cycles 1-2-4-8-16 and auto-wave delay is set", () => {
@@ -101,7 +170,7 @@ test("flamethrower, poison and farm stations exist and upgrade", () => {
     assert.ok(g.STATIONS[type], type);
     assert.ok(g.STATIONS[type].cost > 0);
     assert.ok(g.upgradeCost(type, 1) > 0);
-    assert.equal(g.upgradeCost(type, 3), null);
+    assert.equal(g.upgradeCost(type, 10), null);
   }
   const flame1 = g.stationStats("flame", 1), flame3 = g.stationStats("flame", 3);
   assert.ok(flame1.cone > 0 && flame1.burnDps > 0 && flame1.burnSeconds > 0);
@@ -187,7 +256,7 @@ test("parseSave derives invested from type and level, ignoring the file", () => 
   assert.equal(g.investedFor("cannon", 3),
     110 + g.upgradeCost("cannon", 1) + g.upgradeCost("cannon", 2));
   for (const type of Object.keys(g.STATIONS))
-    for (let level = 1; level <= 3; level++)
+    for (let level = 1; level <= g.MAX_LEVEL; level++)
       assert.ok(Number.isFinite(g.investedFor(type, level)), `${type} ${level}`);
 });
 

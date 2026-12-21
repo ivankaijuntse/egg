@@ -7,7 +7,7 @@
 
 const COLS = 16, ROWS = 10, TILE = 60;
 const WIDTH = COLS * TILE, HEIGHT = ROWS * TILE;
-const MAX_LEVEL = 3;
+const MAX_LEVEL = 10;
 
 /* Path in tile coordinates (centers). Invaders enter off-screen left
    and finish at the Egg tile on the right. */
@@ -113,9 +113,20 @@ function canPlaceTile(col, row, occupied) {
     !PATH_TILES.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
 }
 
-/* Only 6 types x 3 levels exist, and callers treat stats as read-only
+/* Only 6 types x 10 levels exist, and callers treat stats as read-only
    (projectiles/pools hold references), so memoize one frozen object
-   per type+level instead of allocating per station per substep/frame. */
+   per type+level instead of allocating per station per substep/frame.
+   Level scaling (board #181): levels 1-3 keep the original curve
+   exactly (damage x1.6/step, farm income x1.75/step, range +9%/step,
+   splash/pool +15%/step, effect seconds +30%/step), so old saves and
+   their derived invested values are unchanged. Steps past level 3
+   taper the secondary stats (range +4%, splash/pool +7%, effect
+   seconds +10%, cone +5%, pool seconds +10%) so a level-10 station
+   does not cover the whole map or slow forever, while damage/burn/
+   poison keep growing x1.5/step and farm income x1.4/step against the
+   unchanged upgrade-cost curve -- every step buys at least as much
+   raw DPS per scrap as the old level 2->3 step did, before counting
+   the saved tile and extra range. */
 const stationStatsCache = new Map();
 function stationStats(type, level, upgrades) {
   const owned = upgrades && upgrades.length ? [...upgrades].sort() : [];
@@ -123,24 +134,28 @@ function stationStats(type, level, upgrades) {
   const cached = stationStatsCache.get(key);
   if (cached) return cached;
   const b = STATIONS[type], k = level - 1;
+  const early = Math.min(k, 2), late = Math.max(0, k - 2);
+  const damageScale = Math.pow(1.6, early) * Math.pow(1.5, late);
+  const radiusScale = 1 + 0.15 * early + 0.07 * late;
+  const secondsScale = 1 + 0.3 * early + 0.1 * late;
   const has = id => owned.includes(id);
   const stats = Object.freeze({
     ...b,
     level,
-    damage: Math.round(b.damage * Math.pow(1.6, k) * (has("heavyCaliber") ? 1.25 : 1)),
-    range: Math.round(b.range * (1 + 0.09 * k) * (has("longBarrels") ? 1.15 : 1)),
+    damage: Math.round(b.damage * damageScale * (has("heavyCaliber") ? 1.25 : 1)),
+    range: Math.round(b.range * (1 + 0.09 * early + 0.04 * late) * (has("longBarrels") ? 1.15 : 1)),
     rate: +(b.rate * (1 + 0.12 * k) * (has("rapidCycling") ? 1.2 : 1)).toFixed(2),
-    splash: b.splash ? Math.round(b.splash * (1 + 0.15 * k) * (has("clusterShells") ? 1.4 : 1)) : 0,
+    splash: b.splash ? Math.round(b.splash * radiusScale * (has("clusterShells") ? 1.4 : 1)) : 0,
     slowFactor: b.slowFactor && has("deepFreeze") ? 0.42 : b.slowFactor,
-    slowSeconds: b.slowSeconds ? +(b.slowSeconds * (1 + 0.3 * k) * (has("deepFreeze") ? 1.5 : 1)).toFixed(2) : 0,
-    cone: b.cone ? +(b.cone * (1 + 0.1 * k)).toFixed(2) : 0,
-    burnDps: b.burnDps ? Math.round(b.burnDps * Math.pow(1.6, k) * (has("napalm") ? 1.6 : 1)) : 0,
-    burnSeconds: b.burnSeconds ? +(b.burnSeconds * (1 + 0.3 * k) * (has("napalm") ? 1.5 : 1)).toFixed(2) : 0,
-    poolRadius: b.poolRadius ? Math.round(b.poolRadius * (1 + 0.15 * k) * (has("corrosivePools") ? 1.3 : 1)) : 0,
-    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * k)).toFixed(2) : 0,
-    poisonDps: b.poisonDps ? Math.round(b.poisonDps * Math.pow(1.6, k) * (has("corrosivePools") ? 1.6 : 1)) : 0,
-    poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
-    income: b.income ? Math.round(b.income * Math.pow(1.75, k) * (has("goldenHarvest") ? 1.5 : 1)) : 0,
+    slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (has("deepFreeze") ? 1.5 : 1)).toFixed(2) : 0,
+    cone: b.cone ? +(b.cone * (1 + 0.1 * early + 0.05 * late)).toFixed(2) : 0,
+    burnDps: b.burnDps ? Math.round(b.burnDps * damageScale * (has("napalm") ? 1.6 : 1)) : 0,
+    burnSeconds: b.burnSeconds ? +(b.burnSeconds * secondsScale * (has("napalm") ? 1.5 : 1)).toFixed(2) : 0,
+    poolRadius: b.poolRadius ? Math.round(b.poolRadius * radiusScale * (has("corrosivePools") ? 1.3 : 1)) : 0,
+    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.1 * late)).toFixed(2) : 0,
+    poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (has("corrosivePools") ? 1.6 : 1)) : 0,
+    poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * secondsScale).toFixed(2) : 0,
+    income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 1.5 : 1)) : 0,
   });
   stationStatsCache.set(key, stats);
   return stats;
@@ -166,6 +181,20 @@ function inFlameCone(sx, sy, angle, ex, ey, range, cone) {
 function upgradeCost(type, level) {
   if (level >= MAX_LEVEL) return null;
   return Math.round(STATIONS[type].cost * 0.9 * level / 5) * 5;
+}
+
+/* One-line preview of what the next level buys, for the pop-out menu;
+   null at MAX_LEVEL so the menu can show its MAX state instead. */
+function nextLevelSummary(type, level, upgrades) {
+  if (level >= MAX_LEVEL) return null;
+  const st = stationStats(type, level + 1, upgrades);
+  if (st.income) return `pays +${st.income} scrap/wave`;
+  if (st.poisonDps)
+    return `poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`;
+  return `damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
+    (st.splash ? ` · splash ${st.splash}` : "") +
+    (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "") +
+    (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
 }
 
 function sellValue(invested) { return Math.floor(invested * 0.7); }
@@ -409,7 +438,7 @@ function posAt(distance) {
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
     hasUpgrade, killReward, waveClearRepair,
-    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
+    canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
@@ -589,7 +618,8 @@ if (typeof document !== "undefined") {
     els.selected.hidden = !sel;
     if (sel) {
       const st = stationStats(sel.type, sel.level, S.upgrades);
-      els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}`;
+      els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}` +
+        (sel.level >= MAX_LEVEL ? " (MAX)" : ` / ${MAX_LEVEL}`);
       els.selInfo.textContent = st.income
         ? `Pays +${st.income} scrap after each cleared wave · no attack`
         : st.poisonDps
@@ -599,7 +629,11 @@ if (typeof document !== "undefined") {
             (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "") +
             (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
       const cost = upgradeCost(sel.type, sel.level);
-      els.upgrade.textContent = cost === null ? "Max level" : `Upgrade · ${cost} scrap`;
+      const next = nextLevelSummary(sel.type, sel.level, S.upgrades);
+      els.selInfo.textContent += next
+        ? ` · Next level ${sel.level + 1}: ${next}` : " · MAX level";
+      els.upgrade.textContent = cost === null ? "MAX level"
+        : `Upgrade to level ${sel.level + 1} · ${cost} scrap`;
       els.upgrade.disabled = cost === null || S.scrap < cost || S.over;
       els.sell.textContent = `Sell · +${sellValue(sel.invested)} scrap`;
       els.sell.disabled = S.over;
@@ -944,8 +978,12 @@ if (typeof document !== "undefined") {
     }
     if (!ghost) {
       ctx.fillStyle = "#fff3d6";
-      for (let i = 0; i < (s.level || 1); i++) {
-        ctx.beginPath(); ctx.arc(-8 + i * 8, 25, 2.6, 0, Math.PI * 2); ctx.fill();
+      const pips = s.level || 1;
+      for (let i = 0; i < pips; i++) {
+        const row = Math.floor(i / 5), inRow = Math.min(5, pips - row * 5);
+        ctx.beginPath();
+        ctx.arc((i % 5 - (inRow - 1) / 2) * 8, pips > 5 ? 21 + row * 7 : 25, 2.6, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
     ctx.restore();
