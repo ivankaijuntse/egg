@@ -9,14 +9,82 @@ const COLS = 16, ROWS = 10, TILE = 60;
 const WIDTH = COLS * TILE, HEIGHT = ROWS * TILE;
 const MAX_LEVEL = 10;
 
-/* Path in tile coordinates (centers). Invaders enter off-screen left
-   and finish at the Egg tile on the right. */
-const WAYPOINTS = [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 3], [11, 3], [11, 8], [15, 8]];
-/* Waypoints in pixel space, hoisted so draw() doesn't rebuild them
-   every frame. Frozen: callers only read. */
-const PATH_PTS = Object.freeze(WAYPOINTS.map(([c, r]) =>
-  Object.freeze([(c + 0.5) * TILE, (r + 0.5) * TILE])));
-const EGG_TILE = [15, 8];
+/* Landscapes (board #183): three maps with genuinely different path
+   shapes. Waypoints are tile coordinates (centers); invaders enter
+   off-screen left and finish at the landscape's Egg tile on the right.
+   Meadow is the original map and the default, so pre-#183 saves (which
+   name no landscape) load on it with their stations intact. Canyon is
+   a vertical switchback serpentine ending mid-right; Highlands is a
+   shorter up-and-down teeth path ending top-right. Switching is only
+   allowed between waves (see switchLandscape): placed stations become
+   carried stations that re-place for free, type and level kept. */
+const LANDSCAPES = {
+  meadow: { name: "Meadow", icon: "🌿", blurb: "The original winding path",
+    waypoints: [[-1, 2], [3, 2], [3, 7], [7, 7], [7, 3], [11, 3], [11, 8], [15, 8]],
+    egg: [15, 8], ground: ["#33523a", "#2e4a34"], path: ["#7d5f3d", "#99744b"] },
+  canyon: { name: "Canyon", icon: "🏜️", blurb: "Long switchbacks, Egg mid-right",
+    waypoints: [[-1, 7], [2, 7], [2, 2], [6, 2], [6, 7], [10, 7], [10, 2], [13, 2], [13, 5], [15, 5]],
+    egg: [15, 5], ground: ["#5a4030", "#513829"], path: ["#8a6a4a", "#a37f57"] },
+  highlands: { name: "Highlands", icon: "⛰️", blurb: "Short teeth path, Egg top-right",
+    waypoints: [[-1, 9], [4, 9], [4, 6], [7, 6], [7, 2], [10, 2], [10, 6], [13, 6], [13, 2], [15, 2]],
+    egg: [15, 2], ground: ["#36424e", "#2f3a44"], path: ["#6b6257", "#7d7365"] },
+};
+const DEFAULT_LANDSCAPE = "meadow";
+
+/* Tiles the path passes through (including the Egg tile): stations
+   can never go on them. Axis-aligned segments only. */
+function pathTiles(waypoints) {
+  const tiles = new Set();
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    let [x, y] = waypoints[i];
+    const [x2, y2] = waypoints[i + 1];
+    const dx = Math.sign(x2 - x), dy = Math.sign(y2 - y);
+    while (x !== x2 || y !== y2) {
+      if (x >= 0 && x < COLS && y >= 0 && y < ROWS) tiles.add(tileKey(x, y));
+      x += dx; y += dy;
+    }
+    if (x2 >= 0 && x2 < COLS && y2 >= 0 && y2 < ROWS) tiles.add(tileKey(x2, y2));
+  }
+  return tiles;
+}
+
+/* Derived per-landscape geometry, built once: pixel waypoints for
+   drawing, path tiles for placement, segments/length for movement.
+   Frozen: callers only read (the tile Set is read-only by convention). */
+function buildLandscape(id) {
+  const def = LANDSCAPES[id];
+  const waypoints = Object.freeze(def.waypoints.map(([c, r]) => Object.freeze([c, r])));
+  const pathPts = Object.freeze(waypoints.map(([c, r]) =>
+    Object.freeze([(c + 0.5) * TILE, (r + 0.5) * TILE])));
+  const segments = [];
+  let length = 0;
+  for (let i = 0; i < waypoints.length - 1; i++) {
+    const [ax, ay] = waypoints[i], [bx, by] = waypoints[i + 1];
+    const a = { x: (ax + 0.5) * TILE, y: (ay + 0.5) * TILE };
+    const b = { x: (bx + 0.5) * TILE, y: (by + 0.5) * TILE };
+    const segLength = Math.hypot(b.x - a.x, b.y - a.y);
+    segments.push(Object.freeze({ a, b, length: segLength, start: length,
+      angle: Math.atan2(b.y - a.y, b.x - a.x) }));
+    length += segLength;
+  }
+  return Object.freeze({ id, name: def.name, icon: def.icon, blurb: def.blurb,
+    waypoints, egg: Object.freeze([...def.egg]),
+    ground: Object.freeze([...def.ground]), path: Object.freeze([...def.path]),
+    pathPts, pathTiles: pathTiles(waypoints),
+    segments: Object.freeze(segments), length });
+}
+const LANDSCAPE_DATA = {};
+for (const id of Object.keys(LANDSCAPES)) LANDSCAPE_DATA[id] = buildLandscape(id);
+/* hasOwn, not truthiness: "constructor" etc. are not landscapes. */
+function getLandscape(id) {
+  return typeof id === "string" && Object.hasOwn(LANDSCAPES, id)
+    ? LANDSCAPE_DATA[id] : null;
+}
+
+/* Default-landscape aliases, kept for existing callers/tests. */
+const WAYPOINTS = LANDSCAPE_DATA[DEFAULT_LANDSCAPE].waypoints;
+const PATH_PTS = LANDSCAPE_DATA[DEFAULT_LANDSCAPE].pathPts;
+const EGG_TILE = LANDSCAPE_DATA[DEFAULT_LANDSCAPE].egg;
 
 const STATIONS = {
   blaster: { name: "Blaster", icon: "🔫", cost: 50, range: 138, damage: 9, rate: 2.8,
@@ -106,25 +174,15 @@ function waveClearRepair(lives, upgrades) {
 
 function tileKey(col, row) { return col + "," + row; }
 
-function pathTiles() {
-  const tiles = new Set();
-  for (let i = 0; i < WAYPOINTS.length - 1; i++) {
-    let [x, y] = WAYPOINTS[i];
-    const [x2, y2] = WAYPOINTS[i + 1];
-    const dx = Math.sign(x2 - x), dy = Math.sign(y2 - y);
-    while (x !== x2 || y !== y2) {
-      if (x >= 0 && x < COLS && y >= 0 && y < ROWS) tiles.add(tileKey(x, y));
-      x += dx; y += dy;
-    }
-    if (x2 >= 0 && x2 < COLS && y2 >= 0 && y2 < ROWS) tiles.add(tileKey(x2, y2));
-  }
-  return tiles;
-}
-const PATH_TILES = pathTiles();
+const PATH_TILES = LANDSCAPE_DATA[DEFAULT_LANDSCAPE].pathTiles;
 
-function canPlaceTile(col, row, occupied) {
-  return col >= 0 && col < COLS && row >= 0 && row < ROWS &&
-    !PATH_TILES.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
+/* Placement is per landscape: no stations on that landscape's path
+   (Egg tile included), off the board, or on an occupied tile. An
+   unknown landscape id allows nothing. */
+function canPlaceTile(col, row, occupied, landscapeId = DEFAULT_LANDSCAPE) {
+  const land = getLandscape(landscapeId);
+  return !!land && col >= 0 && col < COLS && row >= 0 && row < ROWS &&
+    !land.pathTiles.has(tileKey(col, row)) && !occupied.has(tileKey(col, row));
 }
 
 /* Only 6 types x 10 levels exist, and callers treat stats as read-only
@@ -378,13 +436,59 @@ function investedFor(type, level) {
    with the saved stations, scrap, Egg HP and score. A checkpoint is
    also taken when a wave starts, so closing the tab mid-wave resumes
    at the start of that wave rather than losing the run. */
+/* Switch landscape (board #183). Between waves only: with no wave
+   running there are no invaders on the old path to strand, so the
+   current wave never needs resetting. Every placed station moves to
+   the carried list (type and level kept, invested re-derived) on top
+   of any already carried, so the station count the player owns is
+   preserved exactly and unplaced carried stations are never lost by
+   switching again. Scrap, lives, wave, score and global upgrades are
+   untouched (the caller keeps them). Returns the new
+   { landscape, stations, carried }, or null for an unknown/same
+   landscape or a switch attempted mid-wave / after game over. */
+function switchLandscape(state, landscapeId) {
+  if (!getLandscape(landscapeId) || state.running || state.over) return null;
+  if ((state.landscape || DEFAULT_LANDSCAPE) === landscapeId) return null;
+  const carry = s => ({ type: s.type, level: s.level,
+    invested: investedFor(s.type, s.level) });
+  return { landscape: landscapeId, stations: [],
+    carried: [...(state.carried || []).map(carry), ...state.stations.map(carry)] };
+}
+
+/* Carried stations grouped by type+level for the sidebar, in station
+   roster order then level. Pure: the UI renders these as free-place
+   buttons with counts. */
+function carriedGroups(carried) {
+  const groups = [];
+  for (const type of Object.keys(STATIONS))
+    for (let level = 1; level <= MAX_LEVEL; level++) {
+      const count = (carried || []).filter(s => s.type === type && s.level === level).length;
+      if (count) groups.push({ type, level, count, invested: investedFor(type, level) });
+    }
+  return groups;
+}
+
+/* Take one carried station of this type+level out of the carried list
+   to place it for free. Returns { station, carried } with a new list,
+   or null if none is carried. The rest stay carried, never lost. */
+function takeCarried(carried, type, level) {
+  const i = (carried || []).findIndex(s => s.type === type && s.level === level);
+  if (i < 0) return null;
+  return { station: { type, level, invested: investedFor(type, level) },
+    carried: carried.filter((_, j) => j !== i) };
+}
+
 const SAVE_VERSION = 1;
 function serializeSave(state) {
   return JSON.stringify({
     v: SAVE_VERSION,
     scrap: state.scrap, lives: state.lives, wave: state.wave, score: state.score,
+    landscape: getLandscape(state.landscape) ? state.landscape : DEFAULT_LANDSCAPE,
     stations: state.stations.map(s => ({
       type: s.type, col: s.col, row: s.row, level: s.level, invested: s.invested,
+    })),
+    carried: (state.carried || []).map(s => ({
+      type: s.type, level: s.level, invested: s.invested,
     })),
     upgrades: [...(state.upgrades || [])],
   });
@@ -401,6 +505,13 @@ function parseSave(json) {
   const scrap = int(d.scrap, 0, 1e9), lives = int(d.lives, 1, 20);
   const wave = int(d.wave, 0, 1e6), score = int(d.score, 0, 1e12);
   if (scrap === null || lives === null || wave === null || score === null) return null;
+  /* Landscape is an additive field: pre-#183 saves name none and load
+     on the default landscape with stations intact. When present it
+     must be a known landscape id (hasOwn via getLandscape, so
+     prototype keys are rejected like station types), and placed
+     stations are validated against that landscape's path below. */
+  const landscape = d.landscape === undefined ? DEFAULT_LANDSCAPE : d.landscape;
+  if (!getLandscape(landscape)) return null;
   if (!Array.isArray(d.stations) || d.stations.length > COLS * ROWS) return null;
   const occupied = new Set(), stations = [];
   for (const s of d.stations) {
@@ -410,11 +521,26 @@ function parseSave(json) {
     const col = int(s.col, 0, COLS - 1), row = int(s.row, 0, ROWS - 1);
     const level = int(s.level, 1, MAX_LEVEL);
     if (col === null || row === null || level === null) return null;
-    if (!canPlaceTile(col, row, occupied)) return null;
+    if (!canPlaceTile(col, row, occupied, landscape)) return null;
     occupied.add(tileKey(col, row));
     /* invested is derived from type+level, ignoring the file's value. */
     stations.push({ type: s.type, col, row, level,
       invested: investedFor(s.type, level) });
+  }
+  /* Carried (unplaced) stations are additive too: old saves load with
+     none. When present, each must be a known type at a valid level;
+     invested is derived, never trusted. The cap is generous because
+     repeated switches plus new purchases can legitimately carry more
+     stations than one map has tiles. */
+  const carried = [];
+  if (d.carried !== undefined) {
+    if (!Array.isArray(d.carried) || d.carried.length > 1000) return null;
+    for (const s of d.carried) {
+      if (!s || typeof s !== "object" || !Object.hasOwn(STATIONS, s.type)) return null;
+      const level = int(s.level, 1, MAX_LEVEL);
+      if (level === null) return null;
+      carried.push({ type: s.type, level, invested: investedFor(s.type, level) });
+    }
   }
   /* Global upgrades are an additive field: saves from before they
      existed have no `upgrades` and load with none owned. When present
@@ -430,29 +556,29 @@ function parseSave(json) {
       upgrades.push(id);
     }
   }
-  return { scrap, lives, wave, score, stations, upgrades };
+  return { scrap, lives, wave, score, landscape, stations, carried, upgrades };
 }
 
-/* Pixel-space path segments for movement. */
-const SEGMENTS = [];
-let PATH_LENGTH = 0;
-for (let i = 0; i < WAYPOINTS.length - 1; i++) {
-  const [ax, ay] = WAYPOINTS[i], [bx, by] = WAYPOINTS[i + 1];
-  const a = { x: (ax + 0.5) * TILE, y: (ay + 0.5) * TILE };
-  const b = { x: (bx + 0.5) * TILE, y: (by + 0.5) * TILE };
-  const length = Math.hypot(b.x - a.x, b.y - a.y);
-  SEGMENTS.push({ a, b, length, start: PATH_LENGTH, angle: Math.atan2(b.y - a.y, b.x - a.x) });
-  PATH_LENGTH += length;
+/* Pixel-space path movement, per landscape. An unknown id falls back
+   to the default landscape here (rendering/movement safety); saves
+   and switches validate ids strictly instead. */
+const PATH_LENGTH = LANDSCAPE_DATA[DEFAULT_LANDSCAPE].length;
+function pathLengthFor(landscapeId = DEFAULT_LANDSCAPE) {
+  return (getLandscape(landscapeId) || LANDSCAPE_DATA[DEFAULT_LANDSCAPE]).length;
 }
-function posAt(distance) {
-  const d = Math.max(0, Math.min(PATH_LENGTH, distance));
-  const seg = SEGMENTS.find(s => d <= s.start + s.length) || SEGMENTS[SEGMENTS.length - 1];
+function posAt(distance, landscapeId = DEFAULT_LANDSCAPE) {
+  const land = getLandscape(landscapeId) || LANDSCAPE_DATA[DEFAULT_LANDSCAPE];
+  const d = Math.max(0, Math.min(land.length, distance));
+  const seg = land.segments.find(s => d <= s.start + s.length) ||
+    land.segments[land.segments.length - 1];
   const t = seg.length ? (d - seg.start) / seg.length : 0;
   return { x: seg.a.x + (seg.b.x - seg.a.x) * t, y: seg.a.y + (seg.b.y - seg.a.y) * t, angle: seg.angle };
 }
 
 if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
+    LANDSCAPES, DEFAULT_LANDSCAPE, getLandscape, pathLengthFor,
+    switchLandscape, carriedGroups, takeCarried,
     hasUpgrade, killReward, waveClearRepair,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
@@ -468,7 +594,7 @@ if (typeof document !== "undefined") {
   const $ = id => document.getElementById(id);
   const els = { scrap: $("scrap"), lives: $("lives"), wave: $("wave"), score: $("score"),
     status: $("status"), start: $("start-wave"), pause: $("pause"), speed: $("speed"),
-    auto: $("auto-wave"),
+    auto: $("auto-wave"), landscapes: $("landscapes"), carried: $("carried"),
     selected: $("selected"), selTitle: $("selected-title"), selInfo: $("selected-info"),
     selClose: $("selected-close"),
     upgrade: $("upgrade"), sell: $("sell"), overlay: $("overlay"),
@@ -479,14 +605,19 @@ if (typeof document !== "undefined") {
   canvas.width = WIDTH * dpr; canvas.height = HEIGHT * dpr;
   ctx.scale(dpr, dpr);
 
-  /* Seeded decoration so the map looks the same every load. */
-  let seed = 1234567;
-  const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-  const decor = [];
-  for (let i = 0; i < 260; i++) {
-    const x = rand() * WIDTH, y = rand() * HEIGHT;
-    if (!PATH_TILES.has(tileKey(Math.floor(x / TILE), Math.floor(y / TILE))))
-      decor.push({ x, y, r: 1 + rand() * 2.4, kind: rand() });
+  /* Seeded decoration so each landscape looks the same every load,
+     kept off that landscape's path. */
+  const decorByLandscape = {};
+  for (const id of Object.keys(LANDSCAPES)) {
+    let seed = 1234567;
+    const rand = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const tiles = getLandscape(id).pathTiles, decor = [];
+    for (let i = 0; i < 260; i++) {
+      const x = rand() * WIDTH, y = rand() * HEIGHT;
+      if (!tiles.has(tileKey(Math.floor(x / TILE), Math.floor(y / TILE))))
+        decor.push({ x, y, r: 1 + rand() * 2.4, kind: rand() });
+    }
+    decorByLandscape[id] = decor;
   }
 
   /* Speed and auto-wave are player preferences: kept across restarts
@@ -523,19 +654,24 @@ if (typeof document !== "undefined") {
     const saved = fresh ? null : loadSave();
     S = { scrap: 180, lives: 20, wave: 0, score: 0, running: false, paused: false,
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
-      over: false, stations: [], enemies: [], projectiles: [], pools: [], particles: [],
+      over: false, landscape: DEFAULT_LANDSCAPE, stations: [], carried: [],
+      enemies: [], projectiles: [], pools: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
-      hover: null, selected: null, time: 0, shake: 0, upgrades: [] };
+      hover: null, selected: null, carryPick: null, time: 0, shake: 0, upgrades: [] };
     if (saved) {
       S.scrap = saved.scrap; S.lives = saved.lives;
       S.wave = saved.wave; S.score = saved.score;
+      S.landscape = saved.landscape;
+      S.carried = saved.carried.map(s => ({ ...s }));
       S.upgrades = [...saved.upgrades];
       S.stations = saved.stations.map(s => ({ ...s,
         x: (s.col + 0.5) * TILE, y: (s.row + 0.5) * TILE, cooldown: 0, angle: -Math.PI / 2 }));
     }
     els.overlay.hidden = true;
     setStatus(saved
-      ? `Saved game restored — wave ${S.wave} cleared, ${S.stations.length} station${S.stations.length === 1 ? "" : "s"} standing. Start wave ${S.wave + 1} when ready, or Restart for a fresh game.`
+      ? `Saved game restored on ${getLandscape(S.landscape).name} — wave ${S.wave} cleared, ${S.stations.length} station${S.stations.length === 1 ? "" : "s"} standing` +
+        (S.carried.length ? `, ${S.carried.length} carried to place free` : "") +
+        `. Start wave ${S.wave + 1} when ready, or Restart for a fresh game.`
       : "Pick a station, then click a tile off the path to build it. Start wave 1 when ready.");
     syncUI();
   }
@@ -555,9 +691,80 @@ if (typeof document !== "undefined") {
     btn.type = "button"; btn.className = "station";
     btn.innerHTML = `<span class="icon">${b.icon}</span><span><strong>${b.name}</strong>` +
       `<small>${b.blurb} · ${b.income ? `+${b.income} scrap/wave` : `range ${b.range}`}</small></span><span class="cost">${b.cost} scrap</span>`;
-    btn.addEventListener("click", () => { S.buildType = type; S.selected = null; syncUI(); });
+    btn.addEventListener("click", () => { S.buildType = type; S.selected = null; S.carryPick = null; syncUI(); });
     $("stations").appendChild(btn);
     cards[type] = btn;
+  }
+
+  /* Landscape buttons: switching is between waves only. Placed
+     stations carry over (type+level) to place free on the new map;
+     wave, scrap, Egg HP and global upgrades are kept. The auto-wave
+     countdown is cancelled so a wave never auto-starts on an empty
+     map before the player re-places stations. */
+  const landscapeCards = {};
+  for (const [id, land] of Object.entries(LANDSCAPES)) {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "station landscape-card";
+    btn.innerHTML = `<span class="icon">${land.icon}</span><span><strong>${land.name}</strong>` +
+      `<small>${land.blurb}</small></span><span class="cost"></span>`;
+    btn.addEventListener("click", () => {
+      const next = switchLandscape(S, id);
+      if (!next) {
+        setStatus(S.running
+          ? "Landscapes can only change between waves — finish this wave first."
+          : `Already on ${land.name}.`);
+        return;
+      }
+      S.landscape = next.landscape;
+      S.stations = next.stations;
+      S.carried = next.carried;
+      S.selected = null; S.carryPick = null;
+      S.projectiles = []; S.pools = [];
+      S.autoTimer = null;
+      setStatus(`Moved to ${land.name}. ${S.carried.length} station${S.carried.length === 1 ? "" : "s"} carried over — ` +
+        `place ${S.carried.length === 1 ? "it" : "them"} free from Carried stations below, then start wave ${S.wave + 1}. ` +
+        `Wave, scrap, Egg HP and upgrades kept.`);
+      saveGame(); syncUI();
+    });
+    els.landscapes.appendChild(btn);
+    landscapeCards[id] = btn;
+  }
+
+  /* Carried stations: one free-place button per type+level group.
+     Rebuilt only when the carried list or pick changes (syncUI runs
+     per frame), keyed by a cheap signature. */
+  let carriedSig = null;
+  function syncCarried() {
+    const pick = S.carryPick ? `${S.carryPick.type}:${S.carryPick.level}` : "";
+    const sig = S.carried.map(s => `${s.type}:${s.level}`).join(",") + "|" + pick + "|" + S.over;
+    if (sig === carriedSig) return;
+    carriedSig = sig;
+    els.carried.replaceChildren();
+    const groups = carriedGroups(S.carried);
+    if (!groups.length) {
+      const note = document.createElement("p");
+      note.className = "carried-note";
+      note.textContent = "No carried stations. Switch landscape between waves and your stations carry over to place free.";
+      els.carried.appendChild(note);
+      return;
+    }
+    for (const group of groups) {
+      const base = STATIONS[group.type];
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "station carried-card";
+      btn.innerHTML = `<span class="icon">${base.icon}</span><span><strong>${base.name} · level ${group.level}</strong>` +
+        `<small>${group.count} carried — click, then click a tile</small></span><span class="cost">Free</span>`;
+      btn.disabled = S.over;
+      btn.setAttribute("aria-pressed",
+        String(!!S.carryPick && S.carryPick.type === group.type && S.carryPick.level === group.level));
+      btn.addEventListener("click", () => {
+        S.carryPick = { type: group.type, level: group.level };
+        S.selected = null;
+        setStatus(`Placing carried ${base.name} (level ${group.level}) — click any tile off the path. No scrap cost.`);
+        syncUI();
+      });
+      els.carried.appendChild(btn);
+    }
   }
 
   /* Global upgrade cards: one-time purchases, owned for the run. */
@@ -608,9 +815,17 @@ if (typeof document !== "undefined") {
     els.wave.textContent = S.wave;
     els.score.textContent = S.score;
     for (const [type, btn] of Object.entries(cards)) {
-      btn.setAttribute("aria-pressed", String(S.buildType === type && !S.selected));
+      btn.setAttribute("aria-pressed", String(S.buildType === type && !S.selected && !S.carryPick));
       btn.disabled = S.over || S.scrap < STATIONS[type].cost;
     }
+    for (const [id, btn] of Object.entries(landscapeCards)) {
+      const current = S.landscape === id;
+      btn.disabled = S.over || S.running || current;
+      btn.setAttribute("aria-pressed", String(current));
+      btn.querySelector(".cost").textContent =
+        current ? "Here" : S.running ? "Between waves" : "Switch";
+    }
+    syncCarried();
     for (const [id, btn] of Object.entries(upgradeCards)) {
       const owned = S.upgrades.includes(id);
       btn.disabled = S.over || owned || S.scrap < UPGRADES[id].cost;
@@ -624,7 +839,8 @@ if (typeof document !== "undefined") {
       : S.autoTimer !== null
         ? `Wave ${S.wave + 1} auto-starts in ${Math.ceil(S.autoTimer)}s — start now`
         : `Start wave ${S.wave + 1}` +
-          (nextBoss === "bigboss" ? " — ⚠️ BIG BOSS" : nextBoss ? " — ⚠️ BOSS" : "");
+          (nextBoss === "bigboss" ? " — ⚠️ BIG BOSS" : nextBoss ? " — ⚠️ BOSS" : "") +
+          (S.carried.length ? ` (${S.carried.length} carried unplaced)` : "");
     els.pause.disabled = !S.running || S.over;
     els.pause.textContent = S.paused ? "Resume" : "Pause";
     els.speed.textContent = `Speed ${S.speed}×`;
@@ -663,12 +879,31 @@ if (typeof document !== "undefined") {
   }
 
   function place(col, row) {
-    const type = S.buildType, base = STATIONS[type];
-    if (!canPlaceTile(col, row, occupied())) {
-      setStatus(PATH_TILES.has(tileKey(col, row))
+    const land = getLandscape(S.landscape);
+    if (!canPlaceTile(col, row, occupied(), S.landscape)) {
+      setStatus(land.pathTiles.has(tileKey(col, row))
         ? "Stations can't go on the path — or on the Egg." : "That tile is taken.");
       return;
     }
+    /* A carried station re-places for free at its carried level; any
+       still unplaced stay carried (never lost), and the pick stays
+       active while another of the same type+level remains. */
+    if (S.carryPick) {
+      const taken = takeCarried(S.carried, S.carryPick.type, S.carryPick.level);
+      if (!taken) { S.carryPick = null; syncUI(); return; }
+      S.carried = taken.carried;
+      const { type, level, invested } = taken.station;
+      S.stations.push({ type, col, row, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE,
+        level, invested, cooldown: 0, angle: -Math.PI / 2 });
+      burst((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[type].color, 10);
+      const more = S.carried.some(s => s.type === type && s.level === level);
+      if (!more) S.carryPick = null;
+      setStatus(`${STATIONS[type].name} (level ${level}) placed free.` +
+        (S.carried.length ? ` ${S.carried.length} carried station${S.carried.length === 1 ? "" : "s"} still to place.` : " All carried stations placed."));
+      saveGame(); syncUI();
+      return;
+    }
+    const type = S.buildType, base = STATIONS[type];
     if (S.scrap < base.cost) { setStatus(`Not enough scrap for a ${base.name} (${base.cost}).`); return; }
     S.scrap -= base.cost;
     S.stations.push({ type, col, row, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE,
@@ -739,7 +974,8 @@ if (typeof document !== "undefined") {
       (spec.boss === "bigboss" ? " — ⚠️ BIG BOSS at the rear! It shrugs off frost and costs 10 Egg HP."
         : spec.boss === "boss" ? " — ⚠️ BOSS at the rear! It resists frost and costs 5 Egg HP."
         : S.wave === 2 ? " — runners are fast."
-        : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : "."));
+        : S.wave === 3 ? " — brutes take a beating and cost 3 Egg HP." : ".") +
+      (S.carried.length ? ` ${S.carried.length} carried station${S.carried.length === 1 ? " is" : "s are"} still unplaced — they stay carried, place them any time.` : ""));
     syncUI();
   }
   function cycleSpeed() {
@@ -764,10 +1000,10 @@ if (typeof document !== "undefined") {
   $("overlay-restart").addEventListener("click", () => reset(true));
   document.addEventListener("keydown", e => {
     /* Esc closes the pop-out even when focus is on one of its buttons. */
-    if (e.key === "Escape") { S.selected = null; syncUI(); return; }
+    if (e.key === "Escape") { S.selected = null; S.carryPick = null; syncUI(); return; }
     if (e.target.matches("button, summary, input, textarea")) return;
     const types = Object.keys(STATIONS);
-    if (e.key >= "1" && e.key <= String(types.length)) { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
+    if (e.key >= "1" && e.key <= String(types.length)) { S.buildType = types[+e.key - 1]; S.selected = null; S.carryPick = null; syncUI(); }
     else if (e.code === "Space") { e.preventDefault(); startWave(); }
     else if (e.key === "p" || e.key === "P") { if (S.running) { S.paused = !S.paused; syncUI(); } }
     else if (e.key === "f" || e.key === "F") cycleSpeed();
@@ -832,8 +1068,8 @@ if (typeof document !== "undefined") {
       if (e.poisonTimer > 0) { e.poisonTimer -= dt; damage(e, e.poisonDps * dt); if (e.poisonTimer <= 0) e.poisonDps = 0; }
       if (e.hp <= 0) continue;
       e.dist += e.speed * e.slowFactor * dt;
-      const p = posAt(e.dist); e.x = p.x; e.y = p.y; e.angle = p.angle;
-      if (e.dist >= PATH_LENGTH && e.hp > 0) {
+      const p = posAt(e.dist, S.landscape); e.x = p.x; e.y = p.y; e.angle = p.angle;
+      if (e.dist >= pathLengthFor(S.landscape) && e.hp > 0) {
         e.hp = 0; e.leaked = true;
         S.lives -= e.leak; S.shake = 0.35;
         burst(e.x, e.y, "#fff3d6", 18);
@@ -1018,18 +1254,19 @@ if (typeof document !== "undefined") {
     ctx.save();
     if (S.shake > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
 
+    const land = getLandscape(S.landscape);
     for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-      ctx.fillStyle = (c + r) % 2 ? "#2e4a34" : "#33523a";
+      ctx.fillStyle = (c + r) % 2 ? land.ground[1] : land.ground[0];
       ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
     }
-    for (const d of decor) {
+    for (const d of decorByLandscape[S.landscape]) {
       ctx.fillStyle = d.kind < 0.7 ? "rgb(255 255 255 / .07)" : "rgb(0 0 0 / .16)";
       ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
     }
 
     /* Path */
-    const pts = PATH_PTS;
-    for (const [w, color] of [[46, "#7d5f3d"], [38, "#99744b"]]) {
+    const pts = land.pathPts;
+    for (const [w, color] of [[46, land.path[0]], [38, land.path[1]]]) {
       ctx.strokeStyle = color; ctx.lineWidth = w;
       ctx.lineJoin = ctx.lineCap = "round";
       ctx.beginPath();
@@ -1043,13 +1280,13 @@ if (typeof document !== "undefined") {
     ctx.stroke(); ctx.setLineDash([]);
 
     /* Spawn portal */
-    const py = (WAYPOINTS[0][1] + 0.5) * TILE;
+    const py = (land.waypoints[0][1] + 0.5) * TILE;
     ctx.fillStyle = "#171d2b";
     ctx.beginPath(); ctx.ellipse(6, py, 18, 30, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = "#8f7bff"; ctx.lineWidth = 3; ctx.stroke();
 
     /* The Egg */
-    const ex = (EGG_TILE[0] + 0.5) * TILE, ey = (EGG_TILE[1] + 0.5) * TILE;
+    const ex = (land.egg[0] + 0.5) * TILE, ey = (land.egg[1] + 0.5) * TILE;
     const glow = ctx.createRadialGradient(ex, ey, 4, ex, ey, 58);
     glow.addColorStop(0, "rgb(255 220 140 / .5)"); glow.addColorStop(1, "rgb(255 220 140 / 0)");
     ctx.fillStyle = glow;
@@ -1073,14 +1310,17 @@ if (typeof document !== "undefined") {
     /* Hover preview / selected range */
     if (S.hover && !S.over && !stationAt(S.hover.col, S.hover.row)) {
       const { col, row } = S.hover;
-      const canPlace = canPlaceTile(col, row, occupied());
-      const ok = canPlace && S.scrap >= STATIONS[S.buildType].cost;
+      const ghostType = S.carryPick ? S.carryPick.type : S.buildType;
+      const ghostLevel = S.carryPick ? S.carryPick.level : 1;
+      const canPlace = canPlaceTile(col, row, occupied(), S.landscape);
+      const ok = canPlace && (S.carryPick || S.scrap >= STATIONS[ghostType].cost);
       ctx.fillStyle = ok ? "rgb(255 255 255 / .14)" : "rgb(255 122 102 / .22)";
       ctx.fillRect(col * TILE + 2, row * TILE + 2, TILE - 4, TILE - 4);
-      if (STATIONS[S.buildType].range)
-        rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, STATIONS[S.buildType].range, ok);
+      const ghostRange = stationStats(ghostType, ghostLevel, S.upgrades).range;
+      if (ghostRange)
+        rangeCircle((col + 0.5) * TILE, (row + 0.5) * TILE, ghostRange, ok);
       if (canPlace)
-        drawStation({ type: S.buildType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: 1, angle: -Math.PI / 2 }, true);
+        drawStation({ type: ghostType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: ghostLevel, angle: -Math.PI / 2 }, true);
     }
     if (S.selected) {
       const selRange = stationStats(S.selected.type, S.selected.level, S.upgrades).range;
