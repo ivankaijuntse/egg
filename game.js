@@ -55,39 +55,53 @@ const ENEMIES = {
    apply through stationStats / killReward / waveClearRepair so the
    pure helpers stay testable. Costs sit above a single station
    upgrade because they affect every station of the kind. */
+/* Balance pass (board #191): every global was buffed, none nerfed, so
+   each is a real choice at its price against rising difficulty. The
+   station-specific ones (Deep Freeze, Cluster Shells, Napalm Mix,
+   Corrosive Pools, Golden Harvest) were trap picks next to the
+   all-station ones at similar prices, so they gained the most; Shell
+   Mending was the weakest at 200 for 1 HP/wave. Effects key off stat
+   fields (damage/burnDps/poisonDps, rate, range, slowFactor, splash,
+   income), never station ids, so new stations inherit them through
+   stationStats with no special-casing. Economy rule: Bounty Board
+   multiplies kill rewards actually paid, Golden Harvest multiplies
+   only the flat farm income stat -- neither multiplies the other's
+   payout, and a future %-of-wave-earnings farm bonus must be computed
+   from kill rewards actually paid (post-Bounty) without Golden
+   Harvest applied to it, so no bonus is counted twice. */
 const UPGRADES = {
   heavyCaliber:  { name: "Heavy Caliber", icon: "🎯", cost: 150,
-                   blurb: "All stations deal +25% direct damage" },
+                   blurb: "All stations deal +40% damage" },
   rapidCycling:  { name: "Rapid Cycling", icon: "⚙️", cost: 180,
-                   blurb: "All stations fire 20% faster" },
+                   blurb: "All stations fire 35% faster" },
   longBarrels:   { name: "Long Barrels", icon: "🔭", cost: 140,
-                   blurb: "All stations gain +15% range" },
+                   blurb: "All stations gain +25% range" },
   deepFreeze:    { name: "Deep Freeze", icon: "🧊", cost: 120,
-                   blurb: "Frost slows far harder and 50% longer" },
-  clusterShells: { name: "Cluster Shells", icon: "💥", cost: 160,
-                   blurb: "Cannon splash radius +40%" },
+                   blurb: "Slows bite far harder and last twice as long" },
+  clusterShells: { name: "Cluster Shells", icon: "💥", cost: 140,
+                   blurb: "Splash radius +75%" },
   napalm:        { name: "Napalm Mix", icon: "🛢️", cost: 150,
-                   blurb: "Burning deals +60% damage, 50% longer" },
+                   blurb: "Burning deals double damage, 75% longer" },
   corrosivePools:{ name: "Corrosive Pools", icon: "🧪", cost: 150,
-                   blurb: "Poison +60% damage, puddles 30% wider" },
+                   blurb: "Poison deals double damage, puddles 50% wider and longer" },
   goldenHarvest: { name: "Golden Harvest", icon: "🌻", cost: 170,
-                   blurb: "Scrap Farms pay +50% each wave" },
+                   blurb: "Scrap Farms pay double each wave" },
   bountyBoard:   { name: "Bounty Board", icon: "📜", cost: 160,
-                   blurb: "Kill rewards pay +25% scrap" },
-  shellMending:  { name: "Shell Mending", icon: "🩹", cost: 200,
-                   blurb: "Egg repairs 1 HP after each cleared wave" },
+                   blurb: "Kill rewards pay +40% scrap" },
+  shellMending:  { name: "Shell Mending", icon: "🩹", cost: 180,
+                   blurb: "Egg repairs 2 HP after each cleared wave" },
 };
 function hasUpgrade(upgrades, id) {
   return !!upgrades && upgrades.includes(id);
 }
 /* Scrap paid for a kill, with the Bounty Board bonus when owned. */
 function killReward(reward, upgrades) {
-  return hasUpgrade(upgrades, "bountyBoard") ? Math.round(reward * 1.25) : reward;
+  return hasUpgrade(upgrades, "bountyBoard") ? Math.round(reward * 1.4) : reward;
 }
-/* Egg HP after a cleared wave: Shell Mending repairs 1, never past
+/* Egg HP after a cleared wave: Shell Mending repairs 2, never past
    the 20 HP the Egg starts with. */
 function waveClearRepair(lives, upgrades) {
-  return hasUpgrade(upgrades, "shellMending") ? Math.min(20, lives + 1) : lives;
+  return hasUpgrade(upgrades, "shellMending") ? Math.min(20, lives + 2) : lives;
 }
 
 function tileKey(col, row) { return col + "," + row; }
@@ -116,17 +130,19 @@ function canPlaceTile(col, row, occupied) {
 /* Only 6 types x 10 levels exist, and callers treat stats as read-only
    (projectiles/pools hold references), so memoize one frozen object
    per type+level instead of allocating per station per substep/frame.
-   Level scaling (board #181): levels 1-3 keep the original curve
-   exactly (damage x1.6/step, farm income x1.75/step, range +9%/step,
-   splash/pool +15%/step, effect seconds +30%/step), so old saves and
-   their derived invested values are unchanged. Steps past level 3
-   taper the secondary stats (range +4%, splash/pool +7%, effect
-   seconds +10%, cone +5%, pool seconds +10%) so a level-10 station
-   does not cover the whole map or slow forever, while damage/burn/
-   poison keep growing x1.5/step and farm income x1.4/step against the
-   unchanged upgrade-cost curve -- every step buys at least as much
-   raw DPS per scrap as the old level 2->3 step did, before counting
-   the saved tile and extra range. */
+   Level scaling (board #181, buffed board #191): damage/burn/poison
+   x1.6/step at every step (was x1.5 past level 3), rate
+   +15%/step (was +12%), and slowFactor now strengthens x0.96/step
+   (it never improved before, so Frost level-ups were damage-only).
+   Secondary stats still taper past level 3 (range +5%/step, splash/
+   pool radius +10%, effect seconds +14%, cone +8%, pool seconds
+   +14%) so a level-10 station does not cover the whole map or slow
+   forever. Farm income scaling is unchanged (its steps already had
+   the shortest payback; Golden Harvest doubling is its buff, and
+   farm payout itself is board #190's area). Upgrade costs are
+   unchanged, so derived invested/sell
+   values and old saves are untouched; every step buys noticeably
+   more than it did before #191, before counting the saved tile. */
 const stationStatsCache = new Map();
 function stationStats(type, level, upgrades) {
   const owned = upgrades && upgrades.length ? [...upgrades].sort() : [];
@@ -135,27 +151,27 @@ function stationStats(type, level, upgrades) {
   if (cached) return cached;
   const b = STATIONS[type], k = level - 1;
   const early = Math.min(k, 2), late = Math.max(0, k - 2);
-  const damageScale = Math.pow(1.6, early) * Math.pow(1.5, late);
-  const radiusScale = 1 + 0.15 * early + 0.07 * late;
-  const secondsScale = 1 + 0.3 * early + 0.1 * late;
+  const damageScale = Math.pow(1.6, k);
+  const radiusScale = 1 + 0.15 * early + 0.10 * late;
+  const secondsScale = 1 + 0.3 * early + 0.14 * late;
   const has = id => owned.includes(id);
   const stats = Object.freeze({
     ...b,
     level,
-    damage: Math.round(b.damage * damageScale * (has("heavyCaliber") ? 1.25 : 1)),
-    range: Math.round(b.range * (1 + 0.09 * early + 0.04 * late) * (has("longBarrels") ? 1.15 : 1)),
-    rate: +(b.rate * (1 + 0.12 * k) * (has("rapidCycling") ? 1.2 : 1)).toFixed(2),
-    splash: b.splash ? Math.round(b.splash * radiusScale * (has("clusterShells") ? 1.4 : 1)) : 0,
-    slowFactor: b.slowFactor && has("deepFreeze") ? 0.42 : b.slowFactor,
-    slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (has("deepFreeze") ? 1.5 : 1)).toFixed(2) : 0,
-    cone: b.cone ? +(b.cone * (1 + 0.1 * early + 0.05 * late)).toFixed(2) : 0,
-    burnDps: b.burnDps ? Math.round(b.burnDps * damageScale * (has("napalm") ? 1.6 : 1)) : 0,
-    burnSeconds: b.burnSeconds ? +(b.burnSeconds * secondsScale * (has("napalm") ? 1.5 : 1)).toFixed(2) : 0,
-    poolRadius: b.poolRadius ? Math.round(b.poolRadius * radiusScale * (has("corrosivePools") ? 1.3 : 1)) : 0,
-    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.1 * late)).toFixed(2) : 0,
-    poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (has("corrosivePools") ? 1.6 : 1)) : 0,
+    damage: Math.round(b.damage * damageScale * (has("heavyCaliber") ? 1.4 : 1)),
+    range: Math.round(b.range * (1 + 0.09 * early + 0.05 * late) * (has("longBarrels") ? 1.25 : 1)),
+    rate: +(b.rate * (1 + 0.15 * k) * (has("rapidCycling") ? 1.35 : 1)).toFixed(2),
+    splash: b.splash ? Math.round(b.splash * radiusScale * (has("clusterShells") ? 1.75 : 1)) : 0,
+    slowFactor: b.slowFactor ? +(b.slowFactor * Math.pow(0.96, k) * (has("deepFreeze") ? 0.65 : 1)).toFixed(3) : b.slowFactor,
+    slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (has("deepFreeze") ? 2 : 1)).toFixed(2) : 0,
+    cone: b.cone ? +(b.cone * (1 + 0.1 * early + 0.08 * late)).toFixed(2) : 0,
+    burnDps: b.burnDps ? Math.round(b.burnDps * damageScale * (has("napalm") ? 2 : 1) * (has("heavyCaliber") ? 1.4 : 1)) : 0,
+    burnSeconds: b.burnSeconds ? +(b.burnSeconds * secondsScale * (has("napalm") ? 1.75 : 1)).toFixed(2) : 0,
+    poolRadius: b.poolRadius ? Math.round(b.poolRadius * radiusScale * (has("corrosivePools") ? 1.5 : 1)) : 0,
+    poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * early + 0.14 * late) * (has("corrosivePools") ? 1.5 : 1)).toFixed(2) : 0,
+    poisonDps: b.poisonDps ? Math.round(b.poisonDps * damageScale * (has("corrosivePools") ? 2 : 1) * (has("heavyCaliber") ? 1.4 : 1)) : 0,
     poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * secondsScale).toFixed(2) : 0,
-    income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 1.5 : 1)) : 0,
+    income: b.income ? Math.round(b.income * Math.pow(1.75, early) * Math.pow(1.4, late) * (has("goldenHarvest") ? 2 : 1)) : 0,
   });
   stationStatsCache.set(key, stats);
   return stats;
@@ -193,7 +209,7 @@ function nextLevelSummary(type, level, upgrades) {
     return `poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`;
   return `damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
     (st.splash ? ` · splash ${st.splash}` : "") +
-    (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "") +
+    (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
     (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
 }
 
@@ -626,7 +642,7 @@ if (typeof document !== "undefined") {
           ? `Poison ${st.poisonDps}/s for ${st.poisonSeconds}s · puddle ${st.poolRadius}px for ${st.poolSeconds}s · range ${st.range} · ${st.rate}/s`
           : `Damage ${st.damage} · range ${st.range} · ${st.rate}/s` +
             (st.splash ? ` · splash ${st.splash}` : "") +
-            (st.slowSeconds ? ` · slows ${st.slowSeconds}s` : "") +
+            (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
             (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
       const cost = upgradeCost(sel.type, sel.level);
       const next = nextLevelSummary(sel.type, sel.level, S.upgrades);

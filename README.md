@@ -77,3 +77,17 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > pop-out menu shows your current level out of 10, previews the next
 > level's stats and cost, and shows MAX at level 10. Levels 1-3 play
 > exactly as before, and old auto-saves keep their stations' levels.
+
+> Update (2026-12-20, board #191): upgrades got stronger (the
+> upgrade numbers above are superseded). Global upgrades: Heavy
+> Caliber +40% damage (including burn/poison, 150), Rapid Cycling
+> 35% faster fire (180), Long Barrels +25% range (140), Deep Freeze
+> slows bite far harder and last twice as long (120), Cluster
+> Shells splash +75% (140), Napalm Mix burning deals double damage
+> 75% longer (150), Corrosive Pools poison deals double damage with
+> puddles 50% wider and longer (150), Golden Harvest farms pay
+> double (170), Bounty Board kill rewards +40% (160), Shell Mending
+> repairs 2 HP after each cleared wave (180). Tower level-ups also
+> hit harder: damage ×1.6 and fire rate +15% per level, and Frost's
+> slow itself strengthens every level. Old saves keep working, and
+> upgrades you already bought apply at the new strength.

@@ -380,3 +380,53 @@ why — other agents and accounts start cold from this repo.
   check of record. No browser play-through this run -- the pop-out
   text paths are covered by the pure-helper tests, but an eyeball
   after merge is still worthwhile.
+
+- 2026-12-20: Better upgrades — balance/impact pass (board #191,
+  owner dispatch "Better upgrades"; appended at end-of-file only per
+  the shared-file lane, superseding the upgrade numbers above and in
+  the #168/#181 entries). Audit: the all-station globals were decent,
+  but the station-specific ones cost about the same while helping one
+  station type (trap picks), Heavy Caliber did nothing for Poison
+  (damage 0) or burn/poison DoT, Shell Mending was 200 scrap for
+  1 HP/wave, and Frost's slowFactor never improved with level.
+  Globals, before -> after (cost unchanged unless noted): Heavy
+  Caliber +25% direct damage -> +40% all damage incl. burn/poison
+  DoT (150); Rapid Cycling +20% -> +35% fire rate (180); Long
+  Barrels +15% -> +25% range (140); Deep Freeze slowFactor set to
+  0.42 / +50% duration -> slowFactor x0.65 (Frost L1 0.52 -> 0.338)
+  / duration x2 (120); Cluster Shells splash +40% at 160 -> +75%
+  at 140; Napalm Mix burn +60%/+50% duration -> x2/+75% (150);
+  Corrosive Pools poison +60%, puddles +30% wider -> poison x2,
+  puddles +50% wider and +50% longer (150); Golden Harvest farm
+  +50% -> x2 (170); Bounty Board kill rewards +25% -> +40% (160;
+  grunt 7 -> 10, brute 20 -> 28, boss 140 -> 196); Shell Mending
+  1 HP/wave at 200 -> 2 HP/wave at 180 (still capped at 20 HP).
+  Tower levels (upgrade costs unchanged, so derived invested/sell
+  values and old saves are untouched): damage/burn/poison x1.6/step
+  at every step (was x1.5 past level 3), rate +15%/step (was +12%),
+  slowFactor x0.96/step (Frost 0.52 at L1 -> 0.36 at L10; was flat),
+  late secondary taper softened (range +5%/step, splash/pool radius
+  +10%, effect seconds +14%, cone +8%, pool seconds +14%). Blaster
+  L10: damage 394 -> 618, rate 5.82 -> 6.58, range 201 -> 211, DPS
+  ~2293 -> ~4066. Farm income scaling unchanged (already the
+  shortest payback; Golden Harvest doubling is its buff, farm payout
+  is board #190's area). No nerfs. Effects key off stat fields
+  (damage/burnDps/poisonDps, rate, range, slowFactor, splash,
+  income), never station ids, so incoming laser/missile/fart-gun
+  stations inherit globals through `stationStats` with no
+  special-casing (Deep Freeze now multiplies slowFactor instead of
+  setting 0.42, so a future stronger slow is never weakened).
+  Economy rule: Bounty Board multiplies kill rewards actually paid,
+  Golden Harvest multiplies only the flat farm income stat; neither
+  multiplies the other's payout, and #190's %-of-wave-earnings farm
+  bonus must be computed from kill rewards actually paid
+  (post-Bounty) with no Golden Harvest on top — no double-counting.
+  Pop-out/next-level text now shows slow strength ("slows to NN%
+  speed for Xs"). Old saves load unchanged (no format change) and
+  already-bought upgrades apply at the new strength. Verified:
+  `node --test` 34/34 locally (new test pins every new global value,
+  level-10 stats, Frost slow curve, economy non-multiplication, and
+  an old save with bought upgrades at new strength); CI on the PR
+  is the check of record. No browser play-through this run — sidebar
+  blurbs render from `UPGRADES` and pop-out text from the tested
+  pure helpers, but an eyeball after merge is still worthwhile.
