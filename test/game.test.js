@@ -69,7 +69,7 @@ test("save round-trips and rejects invalid saves", () => {
     { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
   ] };
   const parsed = g.parseSave(g.serializeSave(state));
-  assert.deepEqual(parsed, { scrap: 321, lives: 17, wave: 9, score: 12345, stations: [
+  assert.deepEqual(parsed, { scrap: 321, lives: 17, wave: 9, score: 12345, upgrades: [], stations: [
     { type: "blaster", col: 2, row: 1, level: 2, invested: 95 },
     { type: "cannon", col: 6, row: 6, level: 1, invested: 110 },
   ] });
@@ -286,6 +286,70 @@ test("PATH_PTS holds the waypoint centers in pixel space", () => {
   assert.deepEqual(g.PATH_PTS[0], [-0.5 * g.TILE, 2.5 * g.TILE]);
   assert.deepEqual(g.PATH_PTS[g.PATH_PTS.length - 1], [15.5 * g.TILE, 8.5 * g.TILE]);
   assert.ok(Object.isFrozen(g.PATH_PTS));
+});
+
+test("ten global upgrades exist with names, blurbs and balanced costs", () => {
+  const ids = Object.keys(g.UPGRADES);
+  assert.equal(ids.length, 10);
+  for (const id of ids) {
+    const u = g.UPGRADES[id];
+    assert.ok(u.name && u.blurb && u.icon, id);
+    /* Pricier than one station upgrade (they affect every station),
+       but reachable within a few waves of income. */
+    assert.ok(u.cost >= 100 && u.cost <= 250, `${id} cost ${u.cost}`);
+  }
+});
+
+test("each global upgrade changes its stat and nothing without it", () => {
+  const base = (t, l = 1) => g.stationStats(t, l);
+  const withU = (t, id, l = 1) => g.stationStats(t, l, [id]);
+  assert.ok(withU("blaster", "heavyCaliber").damage > base("blaster").damage);
+  assert.ok(withU("cannon", "heavyCaliber", 3).damage > base("cannon", 3).damage);
+  assert.ok(withU("blaster", "rapidCycling").rate > base("blaster").rate);
+  assert.ok(withU("cannon", "longBarrels").range > base("cannon").range);
+  assert.equal(withU("farm", "longBarrels").range, 0); // farms stay rangeless
+  const frost = withU("frost", "deepFreeze");
+  assert.ok(frost.slowFactor < base("frost").slowFactor);
+  assert.ok(frost.slowSeconds > base("frost").slowSeconds);
+  assert.ok(withU("cannon", "clusterShells").splash > base("cannon").splash);
+  const flame = withU("flame", "napalm");
+  assert.ok(flame.burnDps > base("flame").burnDps);
+  assert.ok(flame.burnSeconds > base("flame").burnSeconds);
+  const poison = withU("poison", "corrosivePools");
+  assert.ok(poison.poisonDps > base("poison").poisonDps);
+  assert.ok(poison.poolRadius > base("poison").poolRadius);
+  assert.ok(withU("farm", "goldenHarvest").income > base("farm").income);
+  assert.equal(g.farmIncome([{ type: "farm", level: 1 }], ["goldenHarvest"]),
+    withU("farm", "goldenHarvest").income);
+  assert.equal(g.killReward(20, []), 20);
+  assert.equal(g.killReward(20, ["bountyBoard"]), 25);
+  assert.equal(g.waveClearRepair(17, []), 17);
+  assert.equal(g.waveClearRepair(17, ["shellMending"]), 18);
+  assert.equal(g.waveClearRepair(20, ["shellMending"]), 20); // never past full
+  /* Upgrades compose, and the no-upgrade stats are untouched. */
+  const both = g.stationStats("blaster", 1, ["heavyCaliber", "rapidCycling"]);
+  assert.ok(both.damage > base("blaster").damage && both.rate > base("blaster").rate);
+  assert.equal(g.stationStats("blaster", 1).damage, 9);
+  assert.ok(Object.isFrozen(both));
+});
+
+test("old saves load with no upgrades; new saves round-trip them", () => {
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 20, wave: 3, score: 5,
+    stations: [{ type: "farm", col: 0, row: 0, level: 2, invested: 999 }] });
+  assert.deepEqual(g.parseSave(old).upgrades, []);
+  const state = { scrap: 10, lives: 19, wave: 3, score: 5, stations: [],
+    upgrades: ["napalm", "bountyBoard"] };
+  assert.deepEqual(g.parseSave(g.serializeSave(state)).upgrades,
+    ["napalm", "bountyBoard"]);
+  const bad = (upgrades) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives: 20, wave: 0, score: 0, stations: [], upgrades }));
+  assert.equal(bad(["laser"]), null);              // unknown id
+  assert.equal(bad(["constructor"]), null);        // prototype key
+  assert.equal(bad(["__proto__"]), null);
+  assert.equal(bad(["napalm", "napalm"]), null);    // duplicate
+  assert.equal(bad("napalm"), null);               // not a list
+  assert.equal(bad([42]), null);
+  assert.ok(bad(Object.keys(g.UPGRADES)));          // all ten is valid
 });
 
 test("difficulty curve steepens after wave 5, early waves unchanged", () => {

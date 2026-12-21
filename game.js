@@ -50,6 +50,46 @@ const ENEMIES = {
             slowResist: 0.75, boss: true, label: "BIG BOSS" },
 };
 
+/* Ten one-time global upgrades, bought with scrap from the sidebar.
+   Each is owned for the rest of the run (and saved with it); effects
+   apply through stationStats / killReward / waveClearRepair so the
+   pure helpers stay testable. Costs sit above a single station
+   upgrade because they affect every station of the kind. */
+const UPGRADES = {
+  heavyCaliber:  { name: "Heavy Caliber", icon: "🎯", cost: 150,
+                   blurb: "All stations deal +25% direct damage" },
+  rapidCycling:  { name: "Rapid Cycling", icon: "⚙️", cost: 180,
+                   blurb: "All stations fire 20% faster" },
+  longBarrels:   { name: "Long Barrels", icon: "🔭", cost: 140,
+                   blurb: "All stations gain +15% range" },
+  deepFreeze:    { name: "Deep Freeze", icon: "🧊", cost: 120,
+                   blurb: "Frost slows far harder and 50% longer" },
+  clusterShells: { name: "Cluster Shells", icon: "💥", cost: 160,
+                   blurb: "Cannon splash radius +40%" },
+  napalm:        { name: "Napalm Mix", icon: "🛢️", cost: 150,
+                   blurb: "Burning deals +60% damage, 50% longer" },
+  corrosivePools:{ name: "Corrosive Pools", icon: "🧪", cost: 150,
+                   blurb: "Poison +60% damage, puddles 30% wider" },
+  goldenHarvest: { name: "Golden Harvest", icon: "🌻", cost: 170,
+                   blurb: "Scrap Farms pay +50% each wave" },
+  bountyBoard:   { name: "Bounty Board", icon: "📜", cost: 160,
+                   blurb: "Kill rewards pay +25% scrap" },
+  shellMending:  { name: "Shell Mending", icon: "🩹", cost: 200,
+                   blurb: "Egg repairs 1 HP after each cleared wave" },
+};
+function hasUpgrade(upgrades, id) {
+  return !!upgrades && upgrades.includes(id);
+}
+/* Scrap paid for a kill, with the Bounty Board bonus when owned. */
+function killReward(reward, upgrades) {
+  return hasUpgrade(upgrades, "bountyBoard") ? Math.round(reward * 1.25) : reward;
+}
+/* Egg HP after a cleared wave: Shell Mending repairs 1, never past
+   the 20 HP the Egg starts with. */
+function waveClearRepair(lives, upgrades) {
+  return hasUpgrade(upgrades, "shellMending") ? Math.min(20, lives + 1) : lives;
+}
+
 function tileKey(col, row) { return col + "," + row; }
 
 function pathTiles() {
@@ -77,27 +117,30 @@ function canPlaceTile(col, row, occupied) {
    (projectiles/pools hold references), so memoize one frozen object
    per type+level instead of allocating per station per substep/frame. */
 const stationStatsCache = new Map();
-function stationStats(type, level) {
-  const key = type + ":" + level;
+function stationStats(type, level, upgrades) {
+  const owned = upgrades && upgrades.length ? [...upgrades].sort() : [];
+  const key = type + ":" + level + ":" + owned.join(",");
   const cached = stationStatsCache.get(key);
   if (cached) return cached;
   const b = STATIONS[type], k = level - 1;
+  const has = id => owned.includes(id);
   const stats = Object.freeze({
     ...b,
     level,
-    damage: Math.round(b.damage * Math.pow(1.6, k)),
-    range: Math.round(b.range * (1 + 0.09 * k)),
-    rate: +(b.rate * (1 + 0.12 * k)).toFixed(2),
-    splash: b.splash ? Math.round(b.splash * (1 + 0.15 * k)) : 0,
-    slowSeconds: b.slowSeconds ? +(b.slowSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
+    damage: Math.round(b.damage * Math.pow(1.6, k) * (has("heavyCaliber") ? 1.25 : 1)),
+    range: Math.round(b.range * (1 + 0.09 * k) * (has("longBarrels") ? 1.15 : 1)),
+    rate: +(b.rate * (1 + 0.12 * k) * (has("rapidCycling") ? 1.2 : 1)).toFixed(2),
+    splash: b.splash ? Math.round(b.splash * (1 + 0.15 * k) * (has("clusterShells") ? 1.4 : 1)) : 0,
+    slowFactor: b.slowFactor && has("deepFreeze") ? 0.42 : b.slowFactor,
+    slowSeconds: b.slowSeconds ? +(b.slowSeconds * (1 + 0.3 * k) * (has("deepFreeze") ? 1.5 : 1)).toFixed(2) : 0,
     cone: b.cone ? +(b.cone * (1 + 0.1 * k)).toFixed(2) : 0,
-    burnDps: b.burnDps ? Math.round(b.burnDps * Math.pow(1.6, k)) : 0,
-    burnSeconds: b.burnSeconds ? +(b.burnSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
-    poolRadius: b.poolRadius ? Math.round(b.poolRadius * (1 + 0.15 * k)) : 0,
+    burnDps: b.burnDps ? Math.round(b.burnDps * Math.pow(1.6, k) * (has("napalm") ? 1.6 : 1)) : 0,
+    burnSeconds: b.burnSeconds ? +(b.burnSeconds * (1 + 0.3 * k) * (has("napalm") ? 1.5 : 1)).toFixed(2) : 0,
+    poolRadius: b.poolRadius ? Math.round(b.poolRadius * (1 + 0.15 * k) * (has("corrosivePools") ? 1.3 : 1)) : 0,
     poolSeconds: b.poolSeconds ? +(b.poolSeconds * (1 + 0.25 * k)).toFixed(2) : 0,
-    poisonDps: b.poisonDps ? Math.round(b.poisonDps * Math.pow(1.6, k)) : 0,
+    poisonDps: b.poisonDps ? Math.round(b.poisonDps * Math.pow(1.6, k) * (has("corrosivePools") ? 1.6 : 1)) : 0,
     poisonSeconds: b.poisonSeconds ? +(b.poisonSeconds * (1 + 0.3 * k)).toFixed(2) : 0,
-    income: b.income ? Math.round(b.income * Math.pow(1.75, k)) : 0,
+    income: b.income ? Math.round(b.income * Math.pow(1.75, k) * (has("goldenHarvest") ? 1.5 : 1)) : 0,
   });
   stationStatsCache.set(key, stats);
   return stats;
@@ -105,8 +148,8 @@ function stationStats(type, level) {
 
 /* Scrap paid out by farms when a wave is cleared. Farms earn nothing
    between waves, so they can't be idly farmed before starting one. */
-function farmIncome(stations) {
-  return stations.reduce((sum, s) => sum + stationStats(s.type, s.level).income, 0);
+function farmIncome(stations, upgrades) {
+  return stations.reduce((sum, s) => sum + stationStats(s.type, s.level, upgrades).income, 0);
 }
 
 /* Is a point inside a flamethrower cone? Angle is the aim direction,
@@ -262,6 +305,7 @@ function serializeSave(state) {
     stations: state.stations.map(s => ({
       type: s.type, col: s.col, row: s.row, level: s.level, invested: s.invested,
     })),
+    upgrades: [...(state.upgrades || [])],
   });
 }
 function parseSave(json) {
@@ -291,7 +335,21 @@ function parseSave(json) {
     stations.push({ type: s.type, col, row, level,
       invested: investedFor(s.type, level) });
   }
-  return { scrap, lives, wave, score, stations };
+  /* Global upgrades are an additive field: saves from before they
+     existed have no `upgrades` and load with none owned. When present
+     it must be a duplicate-free list of known upgrade ids (hasOwn, so
+     prototype keys are rejected like station types). */
+  const upgrades = [];
+  if (d.upgrades !== undefined) {
+    if (!Array.isArray(d.upgrades) || d.upgrades.length > Object.keys(UPGRADES).length)
+      return null;
+    for (const id of d.upgrades) {
+      if (typeof id !== "string" || !Object.hasOwn(UPGRADES, id) ||
+          upgrades.includes(id)) return null;
+      upgrades.push(id);
+    }
+  }
+  return { scrap, lives, wave, score, stations, upgrades };
 }
 
 /* Pixel-space path segments for movement. */
@@ -313,7 +371,8 @@ function posAt(distance) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, MAX_LEVEL,
+  module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
+    hasUpgrade, killReward, waveClearRepair,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
@@ -384,10 +443,11 @@ if (typeof document !== "undefined") {
       speed: prefs.speed, auto: prefs.auto, autoTimer: null,
       over: false, stations: [], enemies: [], projectiles: [], pools: [], particles: [],
       floaters: [], queue: [], spawnTimer: 0, interval: 1, buildType: "blaster",
-      hover: null, selected: null, time: 0, shake: 0 };
+      hover: null, selected: null, time: 0, shake: 0, upgrades: [] };
     if (saved) {
       S.scrap = saved.scrap; S.lives = saved.lives;
       S.wave = saved.wave; S.score = saved.score;
+      S.upgrades = [...saved.upgrades];
       S.stations = saved.stations.map(s => ({ ...s,
         x: (s.col + 0.5) * TILE, y: (s.row + 0.5) * TILE, cooldown: 0, angle: -Math.PI / 2 }));
     }
@@ -418,6 +478,24 @@ if (typeof document !== "undefined") {
     cards[type] = btn;
   }
 
+  /* Global upgrade cards: one-time purchases, owned for the run. */
+  const upgradeCards = {};
+  for (const [id, u] of Object.entries(UPGRADES)) {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "station upgrade-card";
+    btn.innerHTML = `<span class="icon">${u.icon}</span><span><strong>${u.name}</strong>` +
+      `<small>${u.blurb}</small></span><span class="cost">${u.cost} scrap</span>`;
+    btn.addEventListener("click", () => {
+      if (S.over || S.upgrades.includes(id) || S.scrap < u.cost) return;
+      S.scrap -= u.cost;
+      S.upgrades.push(id);
+      setStatus(`${u.name} bought — ${u.blurb.charAt(0).toLowerCase() + u.blurb.slice(1)}.`);
+      saveGame(); syncUI();
+    });
+    $("upgrades").appendChild(btn);
+    upgradeCards[id] = btn;
+  }
+
   function syncUI() {
     els.scrap.textContent = S.scrap;
     els.lives.textContent = Math.max(0, S.lives);
@@ -426,6 +504,12 @@ if (typeof document !== "undefined") {
     for (const [type, btn] of Object.entries(cards)) {
       btn.setAttribute("aria-pressed", String(S.buildType === type && !S.selected));
       btn.disabled = S.over || S.scrap < STATIONS[type].cost;
+    }
+    for (const [id, btn] of Object.entries(upgradeCards)) {
+      const owned = S.upgrades.includes(id);
+      btn.disabled = S.over || owned || S.scrap < UPGRADES[id].cost;
+      btn.setAttribute("aria-pressed", String(owned));
+      btn.querySelector(".cost").textContent = owned ? "Owned" : `${UPGRADES[id].cost} scrap`;
     }
     els.start.disabled = S.running || S.over;
     const nextBoss = bossKindForWave(S.wave + 1);
@@ -443,7 +527,7 @@ if (typeof document !== "undefined") {
     const sel = S.selected;
     els.selected.hidden = !sel;
     if (sel) {
-      const st = stationStats(sel.type, sel.level);
+      const st = stationStats(sel.type, sel.level, S.upgrades);
       els.selTitle.textContent = `${st.icon} ${st.name} · level ${sel.level}`;
       els.selInfo.textContent = st.income
         ? `Pays +${st.income} scrap after each cleared wave · no attack`
@@ -576,12 +660,13 @@ if (typeof document !== "undefined") {
     enemy.hp -= amount;
     applyEffect(enemy, source);
     if (enemy.hp <= 0) {
-      S.scrap += enemy.reward;
-      S.score += enemy.reward * 10 + S.wave;
+      const reward = killReward(enemy.reward, S.upgrades);
+      S.scrap += reward;
+      S.score += reward * 10 + S.wave;
       burst(enemy.x, enemy.y, enemy.color,
         enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : 12);
       if (enemy.boss) S.shake = Math.max(S.shake, 0.3);
-      floater(enemy.x, enemy.y - 18, "+" + enemy.reward, "#ffc857");
+      floater(enemy.x, enemy.y - 18, "+" + reward, "#ffc857");
     }
   }
 
@@ -634,7 +719,7 @@ if (typeof document !== "undefined") {
     S.enemies = S.enemies.filter(e => e.hp > 0);
 
     for (const s of S.stations) {
-      const st = stationStats(s.type, s.level);
+      const st = stationStats(s.type, s.level, S.upgrades);
       if (st.income) continue; /* farms don't attack; they pay on wave clear */
       const target = pickTarget(S.enemies, s.x, s.y, st.range);
       const tick = tickTimer(s.cooldown, dt, 1 / st.rate, !!target);
@@ -704,14 +789,17 @@ if (typeof document !== "undefined") {
       /* One income lookup per station, reused for the floater and total. */
       let farmPay = 0;
       for (const s of S.stations) {
-        const income = stationStats(s.type, s.level).income;
+        const income = stationStats(s.type, s.level, S.upgrades).income;
         if (income) { farmPay += income; floater(s.x, s.y - 26, "+" + income, "#d9b45b"); }
       }
       S.scrap += bonus + farmPay;
+      const repaired = waveClearRepair(S.lives, S.upgrades) - S.lives;
+      S.lives += repaired;
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
       saveGame();
       setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
-        (farmPay ? ` +${farmPay} from farms` : "") + `. ` +
+        (farmPay ? ` +${farmPay} from farms` : "") +
+        (repaired ? ` Egg repaired +${repaired} HP.` : "") + ` ` +
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
                 : `Build, upgrade, then start wave ${S.wave + 1}.`));
     }
@@ -719,7 +807,7 @@ if (typeof document !== "undefined") {
   }
 
   function drawStation(s, ghost) {
-    const st = stationStats(s.type, s.level || 1);
+    const st = stationStats(s.type, s.level || 1, S.upgrades);
     ctx.save();
     ctx.translate(s.x, s.y);
     if (ghost) ctx.globalAlpha = 0.65;
@@ -861,7 +949,7 @@ if (typeof document !== "undefined") {
         drawStation({ type: S.buildType, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE, level: 1, angle: -Math.PI / 2 }, true);
     }
     if (S.selected) {
-      const selRange = stationStats(S.selected.type, S.selected.level).range;
+      const selRange = stationStats(S.selected.type, S.selected.level, S.upgrades).range;
       if (selRange) rangeCircle(S.selected.x, S.selected.y, selRange, true);
       ctx.strokeStyle = "#ffc857"; ctx.lineWidth = 2;
       ctx.strokeRect(S.selected.col * TILE + 2, S.selected.row * TILE + 2, TILE - 4, TILE - 4);
@@ -887,7 +975,7 @@ if (typeof document !== "undefined") {
     /* Flamethrower spray while it is firing. */
     for (const s of S.stations) {
       if (s.type !== "flame" || !s.flameUntil || S.time > s.flameUntil) continue;
-      const st = stationStats(s.type, s.level);
+      const st = stationStats(s.type, s.level, S.upgrades);
       for (const [scale, alpha] of [[1, 0.16], [0.72, 0.22], [0.45, 0.3]]) {
         ctx.fillStyle = `rgb(255 140 66 / ${alpha})`;
         ctx.beginPath();
