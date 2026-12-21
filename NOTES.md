@@ -296,3 +296,24 @@ why — other agents and accounts start cold from this repo.
   `MAX_FRAME_DT` 0.05s hitch cap on real dt). Perf: ~6 substeps per
   60fps frame at 16×, at most 16 after a hitch. Tests pin the speed
   cycle and the substep totals/caps/bounds for every speed.
+
+- 2026-12-20: Sidebar scrolls internally (board #176, owner dispatch
+  superseding #175: "make the side menu scrollable so that it scrolls
+  instead of you moving up and down it"). Layout reference: above the
+  900px stacking breakpoint, the `aside` in `style.css` is
+  `position: sticky; top: 20px` with `max-height: calc(100dvh - 40px)`,
+  `overflow-y: auto`, and `overscroll-behavior: contain` (thin styled
+  scrollbar), so wheel/trackpad/touch scrolling over the menu scrolls
+  only the menu — stats, all station cards, all ten upgrades, controls,
+  and help are reachable inside it — and never chains to the page or
+  moves the canvas. Canvas size, aspect ratio, and click-to-place
+  coordinate mapping are untouched (CSS-only change, no `game.js` or
+  `index.html` edit). At or below 900px the stacked layout is unchanged:
+  the media query resets the aside to static, uncapped height, and
+  visible overflow, so the page scrolls to the full menu as before with
+  no nested touch-scroll trap. Verified by CI on the PR (test suite +
+  policy check); the builder could not run a local browser check in its
+  sandbox this run, so the laptop/small-viewport scroll behavior still
+  wants an eyeball on the PR preview/live site after merge. (Appended at
+  EOF per the shared-file lane; the code-map line for `style.css` above
+  still applies, with this entry as the sidebar-scroll reference.)

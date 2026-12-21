@@ -38,8 +38,20 @@ canvas {
 #overlay p { margin: 0 0 8px; color: var(--muted); }
 aside {
   background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-  padding: 16px; display: grid; gap: 14px;
+  padding: 16px; display: grid; gap: 14px; align-content: start;
+  /* The menu (stats, stations, upgrades, controls, help) is taller than
+     most viewports: give it its own scroll region bounded by the viewport
+     so scrolling over it never moves the page or the canvas. Sticky keeps
+     it in view beside the board; overscroll containment stops wheel,
+     trackpad, and touch scrolling from chaining to the page at the ends. */
+  position: sticky; top: 20px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
+aside::-webkit-scrollbar { width: 8px; }
+aside::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+aside::-webkit-scrollbar-track { background: transparent; }
 aside h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
 .stats div { background: var(--panel-2); border-radius: 10px; padding: 8px 2px; }
@@ -75,6 +87,12 @@ footer { color: var(--muted); font-size: 13px; margin-top: 14px; }
 @media (max-width: 900px) {
   body { padding: 12px; }
   main { grid-template-columns: 1fr; }
-  aside { order: 2; }
+  /* Stacked layout: the menu sits below the board at full height and the
+     page scrolls to it as before — no nested scroll region to get
+     trapped in on touch screens. */
+  aside {
+    order: 2; position: static; max-height: none;
+    overflow-y: visible; overscroll-behavior: auto;
+  }
   #status { min-height: 0; }
 }
