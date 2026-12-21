@@ -511,7 +511,7 @@ test("old saves load with no upgrades; new saves round-trip them", () => {
   assert.equal(bad(["laser"]), null);              // unknown id
   assert.equal(bad(["constructor"]), null);        // prototype key
   assert.equal(bad(["__proto__"]), null);
-  assert.equal(bad(["napalm", "napalm"]), null);    // duplicate
+  assert.ok(bad(["napalm", "napalm"]));             // repeat = level 2 (board #221)
   assert.equal(bad("napalm"), null);               // not a list
   assert.equal(bad([42]), null);
   assert.ok(bad(Object.keys(g.UPGRADES)));          // all twenty is valid
@@ -1305,4 +1305,92 @@ test("bulwark: armored invader from wave 6, armor shaves direct hits only (board
   g.applyEffect(e, { burnDps: 6, burnSeconds: 2 });
   g.applyEffect(e, { burnDps: 3, burnSeconds: 5 });
   assert.equal(e.burnDps, 6);
+});
+
+test("global upgrades have levels: pricier, stronger, capped (board #221)", () => {
+  const rep = (id, n) => Array(n).fill(id);
+  /* Every upgrade: max 5 (first ten) or 3 (second ten), level 1 costs
+     more than the old one-time price, each level costs more than the
+     last, MAX has no next price, and maxing costs many times the old
+     price. Unknown ids / bad levels price as null. */
+  for (const [id, u] of Object.entries(g.UPGRADES)) {
+    assert.ok(u.maxLevel === 5 || u.maxLevel === 3, id);
+    const costs = [...Array(u.maxLevel)].map((_, l) => g.globalUpgradeCost(id, l));
+    assert.ok(costs[0] > u.cost, `${id} level 1 pricier than old one-time`);
+    for (let i = 1; i < costs.length; i++)
+      assert.ok(costs[i] > costs[i - 1], `${id} level ${i + 1} escalates`);
+    assert.equal(g.globalUpgradeCost(id, u.maxLevel), null, `${id} MAX`);
+    assert.ok(g.globalUpgradeTotalCost(id) > u.cost * 5, `${id} max is a sink`);
+    assert.ok(g.upgradeEffectText(id, 1) && g.upgradeEffectText(id, u.maxLevel), id);
+  }
+  assert.equal(g.globalUpgradeCost("heavyCaliber", 0), 190); // was 150 one-time
+  assert.equal(g.globalUpgradeTotalCost("heavyCaliber"), 2970);
+  assert.equal(g.globalUpgradeCost("nope", 0), null);
+  assert.equal(g.globalUpgradeCost("constructor", 0), null);
+  assert.equal(g.globalUpgradeCost("heavyCaliber", -1), null);
+  assert.equal(g.upgradeLevel(["napalm", "napalm", "bountyBoard"], "napalm"), 2);
+  assert.equal(g.upgradeLevel([], "napalm"), 0);
+  assert.equal(g.upgradeLevel(["napalm"], "constructor"), 0);
+  /* Level 1 is exactly the old effect; MAX is clearly stronger, on
+     generic stat fields so laser/fart/missile inherit it too. */
+  assert.equal(g.stationStats("blaster", 1, rep("heavyCaliber", 1)).damage, 13);
+  assert.equal(g.stationStats("blaster", 1, rep("heavyCaliber", 5)).damage, 27);
+  assert.ok(g.stationStats("laser", 1, rep("heavyCaliber", 5)).beamDps >
+    g.stationStats("laser", 1, rep("heavyCaliber", 1)).beamDps);
+  assert.ok(g.stationStats("missile", 1, rep("clusterShells", 5)).splash >
+    g.stationStats("missile", 1, rep("clusterShells", 1)).splash);
+  assert.ok(g.stationStats("fart", 1, rep("deepFreeze", 5)).slowSeconds >
+    g.stationStats("fart", 1, rep("deepFreeze", 1)).slowSeconds);
+  assert.ok(g.stationStats("blaster", 1, rep("rapidCycling", 5)).rate >
+    g.stationStats("blaster", 1, rep("rapidCycling", 1)).rate);
+  assert.ok(g.stationStats("farm", 1, rep("goldenHarvest", 5)).income >
+    g.stationStats("farm", 1, rep("goldenHarvest", 1)).income);
+  assert.equal(g.killReward(100, rep("bountyBoard", 1)), 140);
+  assert.equal(g.killReward(100, rep("bountyBoard", 5)), 240);
+  assert.equal(g.waveClearRepair(10, rep("shellMending", 5)), 20);
+  assert.equal(g.maxLives(rep("reinforcedShell", 3)), 35);
+  assert.equal(g.modifiedDamage(100, { hp: 100, maxHp: 100, boss: true },
+    rep("giantSlayer", 3)), 325);
+  assert.equal(g.modifiedDamage(10, { hp: 50, maxHp: 100 },
+    rep("finishingBlow", 3)), 50);
+  assert.equal(g.modifiedDamage(10, { hp: 100, maxHp: 100 },
+    rep("luckyShells", 3), { direct: true, roll: 0.44 }), 50);
+  assert.equal(g.dischargeDamage({ maxHp: 100 }, rep("staticDischarge", 3)), 45);
+  assert.equal(g.interestPayout(100000, rep("scrapBank", 3)), 225);
+  assert.equal(g.buildCost("cannon", rep("efficientAssembly", 3)), 66);
+  assert.equal(g.sellValue(100, rep("salvageCrews", 3)), 98);
+  /* Discount + salvage at MAX still cannot mint scrap. */
+  const both = [...rep("efficientAssembly", 3), ...rep("salvageCrews", 3)];
+  assert.ok(g.sellValue(g.investedFor("cannon", 10, both), both) <
+    g.investedFor("cannon", 10, both));
+  /* Effect text mirrors the formulas (sidebar current/next preview). */
+  assert.match(g.upgradeEffectText("heavyCaliber", 5), /\+200% damage/);
+  assert.match(g.upgradeEffectText("bountyBoard", 5), /\+140%/);
+  assert.match(g.upgradeEffectText("salvageCrews", 3), /98%/);
+});
+
+test("leveled upgrades save/load; old saves become level 1 (board #221)", () => {
+  /* Pre-level save: unique ids load as level 1 each, effect unchanged. */
+  const old = g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 25, wave: 9,
+    score: 0, stations: [], upgrades: ["heavyCaliber", "reinforcedShell"] }));
+  assert.equal(g.upgradeLevel(old.upgrades, "heavyCaliber"), 1);
+  assert.equal(g.stationStats("blaster", 1, old.upgrades).damage, 13);
+  /* Leveled save round-trips repeats; lives cap follows the level. */
+  const state = { scrap: 0, lives: 35, wave: 9, score: 0, stations: [],
+    upgrades: [...Array(5).fill("heavyCaliber"),
+               ...Array(3).fill("reinforcedShell")] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.deepEqual(parsed.upgrades, state.upgrades);
+  assert.equal(parsed.lives, 35);
+  const bad = (upgrades, lives = 20) => g.parseSave(JSON.stringify(
+    { v: 1, scrap: 0, lives, wave: 0, score: 0, stations: [], upgrades }));
+  assert.equal(bad(Array(6).fill("heavyCaliber")), null);   // over max 5
+  assert.equal(bad(Array(4).fill("luckyShells")), null);    // over max 3
+  assert.equal(bad(["constructor", "constructor"]), null);  // prototype key
+  assert.equal(bad(Array(3).fill("reinforcedShell"), 36), null); // lives over cap
+  assert.ok(bad(Array(2).fill("reinforcedShell"), 30));     // cap at level 2
+  /* Every upgrade at MAX is a valid save. */
+  const allMax = Object.entries(g.UPGRADES)
+    .flatMap(([id, u]) => Array(u.maxLevel).fill(id));
+  assert.equal(bad(allMax, 35).upgrades.length, allMax.length);
 });

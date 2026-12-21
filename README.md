@@ -154,3 +154,14 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > still scale only the flat payout; the 20% is the same at every
 > level. Example: a wave earning 500 kill scrap with one level-1
 > farm pays 20 flat + 100 bonus = 120 from that farm.
+
+> Update (2026-12-20, board #221): global upgrades now have **levels**
+> and cost more. Level 1 is the old one-time effect at a higher price;
+> buy the same upgrade again (each level costs more than the last) for
+> a stronger effect, up to level 5 for the first ten upgrades and
+> level 3 for the second ten. Maxed upgrades are far stronger than the
+> old one-time versions — e.g. Heavy Caliber maxes at +200% damage,
+> Bounty Board at +140% kill scrap, Shell Mending at 10 HP repaired
+> per wave — and maxing one is a late-game scrap sink. Each card shows
+> your level, the next level's effect and price, or MAX. Upgrades you
+> already bought in an old save carry over at level 1.
