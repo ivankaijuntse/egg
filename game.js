@@ -129,11 +129,12 @@ const ENEMIES = {
             slowResist: 0.75, boss: true, label: "BIG BOSS" },
 };
 
-/* Ten one-time global upgrades, bought with scrap from the sidebar.
+/* Twenty one-time global upgrades, bought with scrap from the sidebar.
    Each is owned for the rest of the run (and saved with it); effects
-   apply through stationStats / killReward / waveClearRepair so the
-   pure helpers stay testable. Costs sit above a single station
-   upgrade because they affect every station of the kind. */
+   apply through stationStats / killReward / waveClearRepair and the
+   other pure helpers below so they stay testable. Costs sit above a
+   single station upgrade because they affect every station of the
+   kind; the second ten (board #194) are priced for mid/late game. */
 /* Balance pass (board #191): every global was buffed, none nerfed, so
    each is a real choice at its price against rising difficulty. The
    station-specific ones (Deep Freeze, Cluster Shells, Napalm Mix,
@@ -169,6 +170,38 @@ const UPGRADES = {
                    blurb: "Kill rewards pay +40% scrap" },
   shellMending:  { name: "Shell Mending", icon: "🩹", cost: 180,
                    blurb: "Egg repairs 2 HP after each cleared wave" },
+  /* Second ten (board #194): distinct mechanics, not stat duplicates
+     of the first ten. Damage modifiers stack multiplicatively in
+     modifiedDamage, so each stays a real late-game choice next to
+     Heavy Caliber instead of a trap pick. Economy rule extended:
+     Scrap Bank interest is on scrap held when the wave clears,
+     before the wave bonus and farm payout land, so neither the
+     bonus nor farm income (incl. a future %-of-earnings farm bonus,
+     board #190) earns interest the wave it is paid, and Bounty
+     Board / Golden Harvest still never multiply each other or the
+     interest. Efficient Assembly + Salvage Crews cannot mint scrap:
+     sell value derives from the discounted invested total, so
+     selling always returns less than the discounted price paid. */
+  luckyShells:   { name: "Lucky Shells", icon: "🍀", cost: 240,
+                   blurb: "Direct hits have a 25% chance to crit for triple damage" },
+  finishingBlow: { name: "Finishing Blow", icon: "🗡️", cost: 260,
+                   blurb: "Invaders below 30% HP take triple damage" },
+  giantSlayer:   { name: "Giant Slayer", icon: "🐉", cost: 220,
+                   blurb: "Bosses take +75% damage from everything" },
+  exposedWeakness:{ name: "Exposed Weakness", icon: "🔍", cost: 230,
+                   blurb: "Slowed, burning or poisoned invaders take +30% damage" },
+  staticDischarge:{ name: "Static Discharge", icon: "⚡", cost: 230,
+                   blurb: "Dying invaders arc 15% of their max HP to a neighbour" },
+  acceleratedRounds:{ name: "Accelerated Rounds", icon: "🚀", cost: 180,
+                   blurb: "Projectiles fly twice as fast" },
+  efficientAssembly:{ name: "Efficient Assembly", icon: "🏭", cost: 220,
+                   blurb: "Building and upgrading stations costs 20% less" },
+  salvageCrews:  { name: "Salvage Crews", icon: "♻️", cost: 150,
+                   blurb: "Stations sell for 90% of what you put in" },
+  scrapBank:     { name: "Scrap Bank", icon: "🏦", cost: 240,
+                   blurb: "Earn 5% interest (up to 75) on banked scrap each cleared wave" },
+  reinforcedShell:{ name: "Reinforced Shell", icon: "🛡️", cost: 260,
+                   blurb: "Egg gains +5 max HP and repairs 5 HP now" },
 };
 function hasUpgrade(upgrades, id) {
   return !!upgrades && upgrades.includes(id);
@@ -177,10 +210,67 @@ function hasUpgrade(upgrades, id) {
 function killReward(reward, upgrades) {
   return hasUpgrade(upgrades, "bountyBoard") ? Math.round(reward * 1.4) : reward;
 }
+/* Egg max HP: 20, or 25 with Reinforced Shell (which also repairs
+   5 on purchase, in the buy handler). */
+function maxLives(upgrades) {
+  return hasUpgrade(upgrades, "reinforcedShell") ? 25 : 20;
+}
 /* Egg HP after a cleared wave: Shell Mending repairs 2, never past
-   the 20 HP the Egg starts with. */
+   the Egg's max HP. */
 function waveClearRepair(lives, upgrades) {
-  return hasUpgrade(upgrades, "shellMending") ? Math.min(20, lives + 2) : lives;
+  return hasUpgrade(upgrades, "shellMending")
+    ? Math.min(maxLives(upgrades), lives + 2) : lives;
+}
+/* Damage actually dealt to an enemy, with the board #194 modifiers.
+   All of them key off generic enemy state (boss flag, hp fraction,
+   active effect timers), never station ids, so any station --
+   including incoming laser/missile/fart-gun -- benefits through the
+   one damage() path. Crits (Lucky Shells) apply to direct hits only
+   (opts.direct), not damage-over-time ticks or the discharge arc;
+   opts.roll is injectable so tests are deterministic. Modifiers
+   stack multiplicatively. */
+function modifiedDamage(amount, enemy, upgrades, opts = {}) {
+  if (!(amount > 0)) return amount;
+  let mult = 1;
+  if (hasUpgrade(upgrades, "exposedWeakness") &&
+      (enemy.slowTimer > 0 || enemy.burnTimer > 0 || enemy.poisonTimer > 0))
+    mult *= 1.3;
+  if (hasUpgrade(upgrades, "giantSlayer") && enemy.boss) mult *= 1.75;
+  if (hasUpgrade(upgrades, "finishingBlow") && enemy.maxHp > 0 &&
+      enemy.hp <= enemy.maxHp * 0.3) mult *= 3;
+  if (hasUpgrade(upgrades, "luckyShells") && opts.direct &&
+      (opts.roll === undefined ? 1 : opts.roll) < 0.25) mult *= 3;
+  return amount * mult;
+}
+/* Static Discharge: a dying invader arcs this much damage to the
+   nearest other living invader within DISCHARGE_RANGE. The arc is
+   flat (no modifiedDamage stacking, no re-discharge on an arc kill),
+   so it clears packs without chaining across the map. */
+const DISCHARGE_RANGE = 110;
+function dischargeDamage(enemy, upgrades) {
+  return hasUpgrade(upgrades, "staticDischarge")
+    ? Math.round((enemy.maxHp || 0) * 0.15) : 0;
+}
+function chainTarget(enemies, from, range = DISCHARGE_RANGE) {
+  let target = null, best = Infinity;
+  for (const e of enemies) {
+    if (e === from || e.hp <= 0) continue;
+    const d = Math.hypot(e.x - from.x, e.y - from.y);
+    if (d <= range && d < best) { target = e; best = d; }
+  }
+  return target;
+}
+/* Scrap Bank interest on scrap held when a wave clears, capped so
+   hoarding never out-earns building. Computed before the wave bonus
+   and farm payout are added (see the economy rule at UPGRADES). */
+function interestPayout(scrap, upgrades) {
+  return hasUpgrade(upgrades, "scrapBank") && scrap > 0
+    ? Math.min(75, Math.floor(scrap * 0.05)) : 0;
+}
+/* Build price of a station, with the Efficient Assembly discount. */
+function buildCost(type, upgrades) {
+  const cost = STATIONS[type].cost;
+  return hasUpgrade(upgrades, "efficientAssembly") ? Math.round(cost * 0.8) : cost;
 }
 
 function tileKey(col, row) { return col + "," + row; }
@@ -230,6 +320,8 @@ function stationStats(type, level, upgrades) {
     damage: Math.round(b.damage * damageScale * (has("heavyCaliber") ? 1.4 : 1)),
     range: Math.round(b.range * (1 + 0.09 * early + 0.05 * late) * (has("longBarrels") ? 1.25 : 1)),
     rate: +(b.rate * (1 + 0.15 * k) * (has("rapidCycling") ? 1.35 : 1)).toFixed(2),
+    projectileSpeed: b.projectileSpeed
+      ? Math.round(b.projectileSpeed * (has("acceleratedRounds") ? 2 : 1)) : 0,
     splash: b.splash ? Math.round(b.splash * radiusScale * (has("clusterShells") ? 1.75 : 1)) : 0,
     slowFactor: b.slowFactor ? +(b.slowFactor * Math.pow(0.96, k) * (has("deepFreeze") ? 0.65 : 1)).toFixed(3) : b.slowFactor,
     slowSeconds: b.slowSeconds ? +(b.slowSeconds * secondsScale * (has("deepFreeze") ? 2 : 1)).toFixed(2) : 0,
@@ -272,9 +364,10 @@ function inFlameCone(sx, sy, angle, ex, ey, range, cone) {
   return Math.abs(diff) <= cone / 2;
 }
 
-function upgradeCost(type, level) {
+function upgradeCost(type, level, upgrades) {
   if (level >= MAX_LEVEL) return null;
-  return Math.round(STATIONS[type].cost * 0.9 * level / 5) * 5;
+  const cost = Math.round(STATIONS[type].cost * 0.9 * level / 5) * 5;
+  return hasUpgrade(upgrades, "efficientAssembly") ? Math.round(cost * 0.8) : cost;
 }
 
 /* One-line preview of what the next level buys, for the pop-out menu;
@@ -293,7 +386,9 @@ function nextLevelSummary(type, level, upgrades) {
     (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
 }
 
-function sellValue(invested) { return Math.floor(invested * 0.7); }
+function sellValue(invested, upgrades) {
+  return Math.floor(invested * (hasUpgrade(upgrades, "salvageCrews") ? 0.9 : 0.7));
+}
 
 /* "First" targeting: the living enemy furthest along the path within
    range. Enemies killed earlier in the same substep stay in the list
@@ -478,9 +573,9 @@ function popoutPosition(anchorX, anchorY, anchorHalf, panelW, panelH,
 
 /* Total scrap put into a station of this type at this level: build cost
    plus each upgrade paid to reach it. Derived, never trusted from a save. */
-function investedFor(type, level) {
-  let total = STATIONS[type].cost;
-  for (let l = 1; l < level; l++) total += upgradeCost(type, l);
+function investedFor(type, level, upgrades) {
+  let total = buildCost(type, upgrades);
+  for (let l = 1; l < level; l++) total += upgradeCost(type, l, upgrades);
   return total;
 }
 
@@ -502,8 +597,11 @@ function investedFor(type, level) {
 function switchLandscape(state, landscapeId) {
   if (!getLandscape(landscapeId) || state.running || state.over) return null;
   if ((state.landscape || DEFAULT_LANDSCAPE) === landscapeId) return null;
+  /* Discount-aware (board #194/#203): carried invested must match
+     what the station actually cost under Efficient Assembly, or
+     sell-after-switch could mint scrap with Salvage Crews. */
   const carry = s => ({ type: s.type, level: s.level,
-    invested: investedFor(s.type, s.level) });
+    invested: investedFor(s.type, s.level, state.upgrades) });
   return { landscape: landscapeId, stations: [],
     carried: [...(state.carried || []).map(carry), ...state.stations.map(carry)] };
 }
@@ -511,12 +609,12 @@ function switchLandscape(state, landscapeId) {
 /* Carried stations grouped by type+level for the sidebar, in station
    roster order then level. Pure: the UI renders these as free-place
    buttons with counts. */
-function carriedGroups(carried) {
+function carriedGroups(carried, upgrades) {
   const groups = [];
   for (const type of Object.keys(STATIONS))
     for (let level = 1; level <= MAX_LEVEL; level++) {
       const count = (carried || []).filter(s => s.type === type && s.level === level).length;
-      if (count) groups.push({ type, level, count, invested: investedFor(type, level) });
+      if (count) groups.push({ type, level, count, invested: investedFor(type, level, upgrades) });
     }
   return groups;
 }
@@ -524,10 +622,10 @@ function carriedGroups(carried) {
 /* Take one carried station of this type+level out of the carried list
    to place it for free. Returns { station, carried } with a new list,
    or null if none is carried. The rest stay carried, never lost. */
-function takeCarried(carried, type, level) {
+function takeCarried(carried, type, level, upgrades) {
   const i = (carried || []).findIndex(s => s.type === type && s.level === level);
   if (i < 0) return null;
-  return { station: { type, level, invested: investedFor(type, level) },
+  return { station: { type, level, invested: investedFor(type, level, upgrades) },
     carried: carried.filter((_, j) => j !== i) };
 }
 
@@ -555,9 +653,28 @@ function parseSave(json) {
      (e.g. an inflated invested) or restore a state the game never made. */
   const int = (x, min, max) =>
     Number.isInteger(x) && x >= min && x <= max ? x : null;
-  const scrap = int(d.scrap, 0, 1e9), lives = int(d.lives, 1, 20);
+  const scrap = int(d.scrap, 0, 1e9);
   const wave = int(d.wave, 0, 1e6), score = int(d.score, 0, 1e12);
-  if (scrap === null || lives === null || wave === null || score === null) return null;
+  if (scrap === null || wave === null || score === null) return null;
+  /* Global upgrades are an additive field: saves from before they
+     existed have no `upgrades` and load with none owned. When present
+     it must be a duplicate-free list of known upgrade ids (hasOwn, so
+     prototype keys are rejected like station types). Parsed before
+     lives/stations because Reinforced Shell raises the lives cap to
+     25 and Efficient Assembly lowers the derived invested total;
+     lives above 20 without Reinforced Shell are still rejected. */
+  const upgrades = [];
+  if (d.upgrades !== undefined) {
+    if (!Array.isArray(d.upgrades) || d.upgrades.length > Object.keys(UPGRADES).length)
+      return null;
+    for (const id of d.upgrades) {
+      if (typeof id !== "string" || !Object.hasOwn(UPGRADES, id) ||
+          upgrades.includes(id)) return null;
+      upgrades.push(id);
+    }
+  }
+  const lives = int(d.lives, 1, maxLives(upgrades));
+  if (lives === null) return null;
   /* Landscape is an additive field: pre-#183 saves name none and load
      on the default landscape with stations intact. When present it
      must be a known landscape id (hasOwn via getLandscape, so
@@ -578,13 +695,14 @@ function parseSave(json) {
     occupied.add(tileKey(col, row));
     /* invested is derived from type+level, ignoring the file's value. */
     stations.push({ type: s.type, col, row, level,
-      invested: investedFor(s.type, level) });
+      invested: investedFor(s.type, level, upgrades) });
   }
   /* Carried (unplaced) stations are additive too: old saves load with
      none. When present, each must be a known type at a valid level;
-     invested is derived, never trusted. The cap is generous because
-     repeated switches plus new purchases can legitimately carry more
-     stations than one map has tiles. */
+     invested is derived (discount-aware, board #194/#203), never
+     trusted. The cap is generous because repeated switches plus new
+     purchases can legitimately carry more stations than one map
+     holds. */
   const carried = [];
   if (d.carried !== undefined) {
     if (!Array.isArray(d.carried) || d.carried.length > 1000) return null;
@@ -592,21 +710,8 @@ function parseSave(json) {
       if (!s || typeof s !== "object" || !Object.hasOwn(STATIONS, s.type)) return null;
       const level = int(s.level, 1, MAX_LEVEL);
       if (level === null) return null;
-      carried.push({ type: s.type, level, invested: investedFor(s.type, level) });
-    }
-  }
-  /* Global upgrades are an additive field: saves from before they
-     existed have no `upgrades` and load with none owned. When present
-     it must be a duplicate-free list of known upgrade ids (hasOwn, so
-     prototype keys are rejected like station types). */
-  const upgrades = [];
-  if (d.upgrades !== undefined) {
-    if (!Array.isArray(d.upgrades) || d.upgrades.length > Object.keys(UPGRADES).length)
-      return null;
-    for (const id of d.upgrades) {
-      if (typeof id !== "string" || !Object.hasOwn(UPGRADES, id) ||
-          upgrades.includes(id)) return null;
-      upgrades.push(id);
+      carried.push({ type: s.type, level,
+        invested: investedFor(s.type, level, upgrades) });
     }
   }
   return { scrap, lives, wave, score, landscape, stations, carried, upgrades };
@@ -632,7 +737,8 @@ if (typeof module !== "undefined") {
   module.exports = { COLS, ROWS, TILE, PATH_TILES, PATH_PTS, STATIONS, ENEMIES, UPGRADES, MAX_LEVEL,
     LANDSCAPES, DEFAULT_LANDSCAPE, getLandscape, pathLengthFor,
     switchLandscape, carriedGroups, takeCarried,
-    hasUpgrade, killReward, waveClearRepair,
+    hasUpgrade, killReward, waveClearRepair, maxLives, modifiedDamage,
+    DISCHARGE_RANGE, dischargeDamage, chainTarget, interestPayout, buildCost,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, nextLevelSummary, sellValue, pickTarget, tickTimer, applyEffect, gasCloudEffect, addGasCloud,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
     SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
@@ -793,7 +899,7 @@ if (typeof document !== "undefined") {
     if (sig === carriedSig) return;
     carriedSig = sig;
     els.carried.replaceChildren();
-    const groups = carriedGroups(S.carried);
+    const groups = carriedGroups(S.carried, S.upgrades);
     if (!groups.length) {
       const note = document.createElement("p");
       note.className = "carried-note";
@@ -831,6 +937,8 @@ if (typeof document !== "undefined") {
       if (S.over || S.upgrades.includes(id) || S.scrap < u.cost) return;
       S.scrap -= u.cost;
       S.upgrades.push(id);
+      if (id === "reinforcedShell")
+        S.lives = Math.min(maxLives(S.upgrades), S.lives + 5);
       setStatus(`${u.name} bought — ${u.blurb.charAt(0).toLowerCase() + u.blurb.slice(1)}.`);
       saveGame(); syncUI();
     });
@@ -868,8 +976,10 @@ if (typeof document !== "undefined") {
     els.wave.textContent = S.wave;
     els.score.textContent = S.score;
     for (const [type, btn] of Object.entries(cards)) {
+      const cost = buildCost(type, S.upgrades);
       btn.setAttribute("aria-pressed", String(S.buildType === type && !S.selected && !S.carryPick));
-      btn.disabled = S.over || S.scrap < STATIONS[type].cost;
+      btn.disabled = S.over || S.scrap < cost;
+      btn.querySelector(".cost").textContent = `${cost} scrap`;
     }
     for (const [id, btn] of Object.entries(landscapeCards)) {
       const current = S.landscape === id;
@@ -915,14 +1025,14 @@ if (typeof document !== "undefined") {
             (st.splash ? ` · splash ${st.splash}` : "") +
             (st.slowSeconds ? ` · slows to ${Math.round(st.slowFactor * 100)}% speed for ${st.slowSeconds}s` : "") +
             (st.burnDps ? ` · burns ${st.burnDps}/s for ${st.burnSeconds}s` : "");
-      const cost = upgradeCost(sel.type, sel.level);
+      const cost = upgradeCost(sel.type, sel.level, S.upgrades);
       const next = nextLevelSummary(sel.type, sel.level, S.upgrades);
       els.selInfo.textContent += next
         ? ` · Next level ${sel.level + 1}: ${next}` : " · MAX level";
       els.upgrade.textContent = cost === null ? "MAX level"
         : `Upgrade to level ${sel.level + 1} · ${cost} scrap`;
       els.upgrade.disabled = cost === null || S.scrap < cost || S.over;
-      els.sell.textContent = `Sell · +${sellValue(sel.invested)} scrap`;
+      els.sell.textContent = `Sell · +${sellValue(investedFor(sel.type, sel.level, S.upgrades), S.upgrades)} scrap`;
       els.sell.disabled = S.over;
       /* Re-anchor when the selection moves to another tower or the
          panel's size changes (info text / level); per-frame syncs with
@@ -944,7 +1054,7 @@ if (typeof document !== "undefined") {
        still unplaced stay carried (never lost), and the pick stays
        active while another of the same type+level remains. */
     if (S.carryPick) {
-      const taken = takeCarried(S.carried, S.carryPick.type, S.carryPick.level);
+      const taken = takeCarried(S.carried, S.carryPick.type, S.carryPick.level, S.upgrades);
       if (!taken) { S.carryPick = null; syncUI(); return; }
       S.carried = taken.carried;
       const { type, level, invested } = taken.station;
@@ -959,12 +1069,13 @@ if (typeof document !== "undefined") {
       return;
     }
     const type = S.buildType, base = STATIONS[type];
-    if (S.scrap < base.cost) { setStatus(`Not enough scrap for a ${base.name} (${base.cost}).`); return; }
-    S.scrap -= base.cost;
+    const cost = buildCost(type, S.upgrades);
+    if (S.scrap < cost) { setStatus(`Not enough scrap for a ${base.name} (${cost}).`); return; }
+    S.scrap -= cost;
     S.stations.push({ type, col, row, x: (col + 0.5) * TILE, y: (row + 0.5) * TILE,
-      level: 1, invested: base.cost, cooldown: 0, angle: -Math.PI / 2 });
+      level: 1, invested: cost, cooldown: 0, angle: -Math.PI / 2 });
     burst((col + 0.5) * TILE, (row + 0.5) * TILE, base.color, 10);
-    setStatus(`${base.name} built. ${S.scrap >= base.cost ? "Click another tile to build more, or start the wave." : "Start the wave when ready."}`);
+    setStatus(`${base.name} built. ${S.scrap >= cost ? "Click another tile to build more, or start the wave." : "Start the wave when ready."}`);
     saveGame(); syncUI();
   }
 
@@ -1001,7 +1112,7 @@ if (typeof document !== "undefined") {
 
   els.upgrade.addEventListener("click", () => {
     const sel = S.selected; if (!sel) return;
-    const cost = upgradeCost(sel.type, sel.level);
+    const cost = upgradeCost(sel.type, sel.level, S.upgrades);
     if (cost === null || S.scrap < cost) return;
     S.scrap -= cost; sel.invested += cost; sel.level++;
     burst(sel.x, sel.y, STATIONS[sel.type].color, 16);
@@ -1010,7 +1121,9 @@ if (typeof document !== "undefined") {
   });
   els.sell.addEventListener("click", () => {
     const sel = S.selected; if (!sel) return;
-    S.scrap += sellValue(sel.invested);
+    /* Derived invested (discount-aware), never the stored field, so
+       sell value is identical before and after a save/load. */
+    S.scrap += sellValue(investedFor(sel.type, sel.level, S.upgrades), S.upgrades);
     S.stations = S.stations.filter(s => s !== sel);
     S.selected = null;
     setStatus("Station sold.");
@@ -1076,9 +1189,14 @@ if (typeof document !== "undefined") {
     S.floaters.push({ x, y, text, color, life: 0.9 });
   }
 
-  function damage(enemy, amount, source) {
+  function damage(enemy, amount, source, opts = {}) {
     if (enemy.hp <= 0) return;
-    enemy.hp -= amount;
+    /* Direct hits (a station stats source with damage) can crit;
+       DoT ticks and the discharge arc cannot. The arc is flat. */
+    enemy.hp -= opts.discharge ? amount
+      : modifiedDamage(amount, enemy, S.upgrades,
+          { direct: opts.direct !== undefined ? opts.direct
+              : !!source && amount > 0, roll: Math.random() });
     applyEffect(enemy, source);
     if (enemy.hp <= 0) {
       const reward = killReward(enemy.reward, S.upgrades);
@@ -1088,6 +1206,12 @@ if (typeof document !== "undefined") {
         enemy.kind === "bigboss" ? 60 : enemy.boss ? 40 : enemy.kind === "brute" ? 26 : 12);
       if (enemy.boss) S.shake = Math.max(S.shake, 0.3);
       floater(enemy.x, enemy.y - 18, "+" + reward, "#ffc857");
+      const arc = opts.discharge ? 0 : dischargeDamage(enemy, S.upgrades);
+      const arcTarget = arc ? chainTarget(S.enemies, enemy) : null;
+      if (arcTarget) {
+        burst(arcTarget.x, arcTarget.y, "#ffe066", 8);
+        damage(arcTarget, arc, null, { discharge: true });
+      }
     }
   }
 
@@ -1123,7 +1247,7 @@ if (typeof document !== "undefined") {
     for (const e of S.enemies) {
       const gas = gasCloudEffect(e, S.clouds);
       e.inGas = !!gas;
-      if (gas) damage(e, gas.gasDps * dt, gas);
+      if (gas) damage(e, gas.gasDps * dt, gas, { direct: false }); /* DoT-like tick: no crit */
     }
 
     for (const e of S.enemies) {
@@ -1237,13 +1361,16 @@ if (typeof document !== "undefined") {
         const income = stationStats(s.type, s.level, S.upgrades).income;
         if (income) { farmPay += income; floater(s.x, s.y - 26, "+" + income, "#d9b45b"); }
       }
-      S.scrap += bonus + farmPay;
+      /* Interest on scrap held at the clear, before bonus/farm land. */
+      const interest = interestPayout(S.scrap, S.upgrades);
+      S.scrap += bonus + farmPay + interest;
       const repaired = waveClearRepair(S.lives, S.upgrades) - S.lives;
       S.lives += repaired;
       if (S.auto) S.autoTimer = AUTO_WAVE_DELAY;
       saveGame();
       setStatus(`Wave ${S.wave} cleared! +${bonus} scrap bonus` +
         (farmPay ? ` +${farmPay} from farms` : "") +
+        (interest ? ` +${interest} interest` : "") +
         (repaired ? ` Egg repaired +${repaired} HP.` : "") + ` ` +
         (S.auto ? `Wave ${S.wave + 1} auto-starts in ${AUTO_WAVE_DELAY}s — build fast!`
                 : `Build, upgrade, then start wave ${S.wave + 1}.`));
@@ -1402,7 +1529,7 @@ if (typeof document !== "undefined") {
       const ghostType = S.carryPick ? S.carryPick.type : S.buildType;
       const ghostLevel = S.carryPick ? S.carryPick.level : 1;
       const canPlace = canPlaceTile(col, row, occupied(), S.landscape);
-      const ok = canPlace && (S.carryPick || S.scrap >= STATIONS[ghostType].cost);
+      const ok = canPlace && (S.carryPick || S.scrap >= buildCost(ghostType, S.upgrades));
       ctx.fillStyle = ok ? "rgb(255 255 255 / .14)" : "rgb(255 122 102 / .22)";
       ctx.fillRect(col * TILE + 2, row * TILE + 2, TILE - 4, TILE - 4);
       const ghostRange = stationStats(ghostType, ghostLevel, S.upgrades).range;

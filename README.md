@@ -108,3 +108,17 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > Wider and slower-acting than Frost/Poison, weaker damage: park it
 > on a bend where invaders bunch up. Upgradeable to level 10 like
 > every station; old saves keep working.
+
+> Update (2026-12-20, board #194): ten **new** global upgrades join
+> the first ten (twenty total, scroll the Upgrades list): Lucky
+> Shells (direct hits 25% crit for triple damage, 240), Finishing
+> Blow (invaders below 30% HP take triple damage, 260), Giant
+> Slayer (bosses take +75% damage, 220), Exposed Weakness (slowed,
+> burning or poisoned invaders take +30% damage, 230), Static
+> Discharge (dying invaders arc 15% of their max HP to a neighbour,
+> 230), Accelerated Rounds (projectiles twice as fast, 180),
+> Efficient Assembly (building/upgrading stations 20% cheaper,
+> 220), Salvage Crews (sell stations for 90%, 150), Scrap Bank (5%
+> interest on banked scrap each cleared wave, up to 75, 240), and
+> Reinforced Shell (Egg +5 max HP and repairs 5 now, 260). Old
+> saves keep working and upgrades you already bought are preserved.
