@@ -300,6 +300,26 @@ const AUTO_WAVE_DELAY = 2;
    deselects via contextmenu and middle-click does nothing. */
 function isPrimaryPointer(button) { return button === 0; }
 
+/* Place the selected-station pop-out beside its tower, in viewport
+   (client) coordinates: prefer the right of the tower tile, flip to the
+   left when that would overflow, then clamp both axes inside the
+   viewport with a margin so the panel is never clipped at any size.
+   The panel's CSS caps its size at the viewport minus the margins, so
+   a clamped position always fits. Pure: no DOM access. */
+function popoutPosition(anchorX, anchorY, anchorHalf, panelW, panelH,
+                        viewW, viewH, margin = 8, gap = 12) {
+  let side = "right";
+  let left = anchorX + anchorHalf + gap;
+  if (left + panelW > viewW - margin) {
+    side = "left";
+    left = anchorX - anchorHalf - gap - panelW;
+  }
+  left = Math.max(margin, Math.min(left, viewW - margin - panelW));
+  const top = Math.max(margin,
+    Math.min(anchorY - panelH / 2, viewH - margin - panelH));
+  return { left, top, side };
+}
+
 /* Total scrap put into a station of this type at this level: build cost
    plus each upgrade paid to reach it. Derived, never trusted from a save. */
 function investedFor(type, level) {
@@ -391,7 +411,7 @@ if (typeof module !== "undefined") {
     hasUpgrade, killReward, waveClearRepair,
     canPlaceTile, stationStats, farmIncome, inFlameCone, upgradeCost, sellValue, pickTarget, tickTimer, applyEffect,
     enemyStats, bossKindForWave, waveSpec, waveBonus,
-    SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, investedFor,
+    SPEEDS, nextSpeed, MAX_FRAME_DT, MAX_SUBSTEP, simulationSteps, AUTO_WAVE_DELAY, isPrimaryPointer, popoutPosition, investedFor,
     SAVE_VERSION, serializeSave, parseSave,
     posAt, PATH_LENGTH };
 }
@@ -405,6 +425,7 @@ if (typeof document !== "undefined") {
     status: $("status"), start: $("start-wave"), pause: $("pause"), speed: $("speed"),
     auto: $("auto-wave"),
     selected: $("selected"), selTitle: $("selected-title"), selInfo: $("selected-info"),
+    selClose: $("selected-close"),
     upgrade: $("upgrade"), sell: $("sell"), overlay: $("overlay"),
     overlayText: $("overlay-text") };
 
@@ -512,6 +533,30 @@ if (typeof document !== "undefined") {
     upgradeCards[id] = btn;
   }
 
+  /* Anchor the selected-station pop-out beside its tower. The panel is
+     position:fixed, so anchor in client coordinates: canvas rect plus
+     the tower's logical position scaled to the canvas's CSS size.
+     popoutPosition flips/clamps it fully inside the viewport. */
+  let positionedFor = null, positionedSize = "";
+  function positionSelected() {
+    const sel = S && S.selected;
+    if (!sel || els.selected.hidden) return;
+    const r = canvas.getBoundingClientRect();
+    const scaleX = r.width / WIDTH, scaleY = r.height / HEIGHT;
+    const pos = popoutPosition(
+      r.left + sel.x * scaleX, r.top + sel.y * scaleY, TILE * scaleX / 2,
+      els.selected.offsetWidth, els.selected.offsetHeight,
+      window.innerWidth, window.innerHeight);
+    els.selected.style.left = `${pos.left}px`;
+    els.selected.style.top = `${pos.top}px`;
+    els.selected.dataset.side = pos.side;
+    positionedFor = sel;
+    positionedSize = `${els.selected.offsetWidth}x${els.selected.offsetHeight}`;
+  }
+  /* Fixed positioning detaches from the tower on scroll/resize: re-anchor. */
+  window.addEventListener("resize", positionSelected);
+  window.addEventListener("scroll", positionSelected, { passive: true });
+
   function syncUI() {
     els.scrap.textContent = S.scrap;
     els.lives.textContent = Math.max(0, S.lives);
@@ -558,7 +603,13 @@ if (typeof document !== "undefined") {
       els.upgrade.disabled = cost === null || S.scrap < cost || S.over;
       els.sell.textContent = `Sell · +${sellValue(sel.invested)} scrap`;
       els.sell.disabled = S.over;
-    }
+      /* Re-anchor when the selection moves to another tower or the
+         panel's size changes (info text / level); per-frame syncs with
+         the same tower and size leave the position alone. */
+      if (sel !== positionedFor ||
+          `${els.selected.offsetWidth}x${els.selected.offsetHeight}` !== positionedSize)
+        positionSelected();
+    } else positionedFor = null;
   }
 
   function place(col, row) {
@@ -595,6 +646,18 @@ if (typeof document !== "undefined") {
     place(col, row);
   });
   canvas.addEventListener("contextmenu", e => { e.preventDefault(); S.selected = null; syncUI(); });
+
+  /* Pop-out close paths: its close button, or clicking anywhere outside
+     it. Canvas clicks are excluded here -- the canvas handler above
+     already selects another tower or deselects-and-builds -- and clicks
+     inside the panel (Upgrade/Sell) must not close it. Esc deselects
+     in the keydown handler below. Selling/restarting clear S.selected,
+     which hides the panel in syncUI. */
+  els.selClose.addEventListener("click", () => { S.selected = null; syncUI(); });
+  document.addEventListener("pointerdown", e => {
+    if (!S.selected || e.target === canvas || els.selected.contains(e.target)) return;
+    S.selected = null; syncUI();
+  });
 
   els.upgrade.addEventListener("click", () => {
     const sel = S.selected; if (!sel) return;
@@ -650,6 +713,8 @@ if (typeof document !== "undefined") {
   $("restart").addEventListener("click", () => reset(true));
   $("overlay-restart").addEventListener("click", () => reset(true));
   document.addEventListener("keydown", e => {
+    /* Esc closes the pop-out even when focus is on one of its buttons. */
+    if (e.key === "Escape") { S.selected = null; syncUI(); return; }
     if (e.target.matches("button, summary, input, textarea")) return;
     const types = Object.keys(STATIONS);
     if (e.key >= "1" && e.key <= String(types.length)) { S.buildType = types[+e.key - 1]; S.selected = null; syncUI(); }
@@ -657,7 +722,6 @@ if (typeof document !== "undefined") {
     else if (e.key === "p" || e.key === "P") { if (S.running) { S.paused = !S.paused; syncUI(); } }
     else if (e.key === "f" || e.key === "F") cycleSpeed();
     else if (e.key === "a" || e.key === "A") toggleAuto();
-    else if (e.key === "Escape") { S.selected = null; syncUI(); }
   });
 
   function burst(x, y, color, n) {
@@ -725,7 +789,7 @@ if (typeof document !== "undefined") {
         burst(e.x, e.y, "#fff3d6", 18);
         floater(e.x - 10, e.y - 34, "-" + e.leak + " Egg HP", "#ff7a66");
         if (S.lives <= 0 && !S.over) {
-          S.over = true; S.running = false; S.autoTimer = null; clearSave();
+          S.over = true; S.running = false; S.autoTimer = null; S.selected = null; clearSave();
           els.overlayText.textContent =
             `You held out to wave ${S.wave} with a score of ${S.score}. The invaders send their regards.`;
           els.overlay.hidden = false;

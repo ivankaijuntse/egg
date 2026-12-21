@@ -24,8 +24,10 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   in them are poisoned and keep taking damage after they leave.
   **Scrap Farm** (100) — doesn't attack; pays +20 scrap after each
   cleared wave (more when upgraded).
-- Click a built station to upgrade it (up to level 3) or sell it for 70%
-  of what you put in.
+- Click a built station and its upgrade menu pops out beside it on the
+  map: upgrade it (up to level 3) or sell it for 70% of what you put
+  in. Close the pop-out with its × button, `Esc`, or by clicking
+  elsewhere; clicking another station moves it there.
 - The **Upgrades** list sells ten one-time global upgrades, owned for
   the rest of the run: Heavy Caliber (+25% direct damage, 150),
   Rapid Cycling (20% faster fire, 180), Long Barrels (+15% range, 140),

@@ -404,3 +404,32 @@ test("16x substeps cap step size, never total simulated time", () => {
   assert.deepEqual(g.simulationSteps(0, 16), []);
   assert.deepEqual(g.simulationSteps(-1, 16), []);
 });
+
+test("upgrade pop-out anchors beside the tower and flips near the right edge", () => {
+  /* Laptop viewport, tower mid-map: panel to the right, centered on it. */
+  const mid = g.popoutPosition(500, 400, 30, 260, 150, 1440, 900);
+  assert.equal(mid.side, "right");
+  assert.equal(mid.left, 500 + 30 + 12);
+  assert.equal(mid.top, 400 - 75);
+  /* Tower near the right edge: flips to the left of the tile. */
+  const right = g.popoutPosition(1380, 400, 30, 260, 150, 1440, 900);
+  assert.equal(right.side, "left");
+  assert.equal(right.left, 1380 - 30 - 12 - 260);
+  assert.ok(right.left >= 8 && right.left + 260 <= 1440 - 8);
+});
+
+test("upgrade pop-out is clamped fully inside small viewports", () => {
+  /* Every tower position on a phone-sized viewport: never clipped. */
+  for (const x of [20, 100, 195, 300, 370])
+    for (const y of [30, 200, 420, 650, 820]) {
+      const p = g.popoutPosition(x, y, 12, 260, 150, 390, 844);
+      assert.ok(p.left >= 8 && p.left + 260 <= 390 - 8, `x=${x} left=${p.left}`);
+      assert.ok(p.top >= 8 && p.top + 150 <= 844 - 8, `y=${y} top=${p.top}`);
+    }
+  /* Panel as wide as the viewport allows (CSS cap): pins to the margin. */
+  const full = g.popoutPosition(195, 100, 12, 374, 150, 390, 844);
+  assert.equal(full.left, 8);
+  /* Tower at the very top/bottom: panel clamps to the margin. */
+  assert.equal(g.popoutPosition(500, 10, 30, 260, 150, 1440, 900).top, 8);
+  assert.equal(g.popoutPosition(500, 890, 30, 260, 150, 1440, 900).top, 900 - 8 - 150);
+});
