@@ -719,3 +719,32 @@ why — other agents and accounts start cold from this repo.
   from `egg.speed=128`): label reads "Speed 128×", waves 41-43
   cleared in ~5s real time, frame times median/p95 16.7ms
   (vsync-bound, full rate), one 33.4ms frame. `node --test` 48/48.
+- 2026-12-20: Invaders harder again (board #218), on top of #169
+  faster scaling and #180 +10 invaders/wave, against the much
+  stronger stations/upgrades (#181/#189/#191/#194). All in
+  `enemyStats` (the generic path: a future regular invader kind
+  inherits HP/speed scaling, a future station faces the same HP;
+  no armor/resistance added, so DoT/slow interactions are
+  untouched). Regular HP scale `1 + 0.34*(wave-1) +
+  0.042*max(0,wave-8)^2 + 0.026*max(0,wave-5)^2` (was 0.3 / 0.03 /
+  0.018); regular speed +3%/wave capped +85% (was +2.5%, cap +70%);
+  boss HP x1.85 per 5 waves (was x1.7), big boss x2.5 per 25 (was
+  x2.2); boss speed unchanged. Wave 1, first boss (950, wave 5) and
+  first big boss (12000, wave 25) unchanged -- no fresh-player
+  wall; wave-5 regulars ~7% tougher. Total wave HP before -> after:
+  w1 612->612 (+0%), w5 4042->4257 (+5%, boss 950->950), w10
+  9695->11006 (+14%, boss 1615->1758), w20 53836->69176 (+29%,
+  boss 4667->6000), w30 171319->226488 (+32%, boss 13200->15000),
+  w50 494777->673754 (+36%, big boss 26400->30000). Boss-cap
+  invariant preserved (regular boss capped at half the next big
+  boss, monotonic, tested to wave 200); the cap now binds from
+  wave 20 instead of 30, so boss HP plateaus within each 25-wave
+  cycle once capped, as before. Economy deliberately NOT raised:
+  kill rewards and `waveBonus` unchanged -- #180 already pays
+  scrap for 10 extra kills a wave, so harder invaders mean a
+  tighter economy. Wave counts/mix/spawn interval unchanged; save
+  format untouched. This entry supersedes the stale difficulty
+  numbers in the reference sections above (boss x1.55/big x1.9,
+  cap from wave 35). Verified: `node --test` 49/49, difficulty
+  test rewritten to pin the new HP/speed/boss/total-wave-HP
+  numbers and unchanged rewards.
