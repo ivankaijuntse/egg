@@ -38,7 +38,7 @@ Listed as a project on the homepage: https://ivankaijuntse.github.io/
   (kill rewards +25%, 160), and Shell Mending (Egg repairs 1 HP after
   each cleared wave, 200).
 - Kills earn scrap; clearing a wave pays a bonus. `Space` starts the next
-  wave, `P` pauses, `F` cycles game speed (1×/2×/4×/8×/16×), and `A` toggles
+  wave, `P` pauses, `F` cycles game speed (1×/2×/4×/8×/16×/32×/64×), and `A` toggles
   auto wave — the next wave starts itself 2 seconds after you clear one.
   Speed and auto-wave choices are remembered between visits.
 - Your game **auto-saves in the browser** between waves (and at each wave

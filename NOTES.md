@@ -345,3 +345,23 @@ why — other agents and accounts start cold from this repo.
   phone-viewport sweep; `node --test` 31/31. (Appended at EOF per the
   shared-file lane; the code-map line for `index.html` above now reads
   "selected-station panel" in the board wrap, not the sidebar.)
+
+- 2026-12-20: 32× and 64× game speeds added (board #182, owner
+  dispatch "x64 speed"). `SPEEDS` is now 1×/2×/4×/8×/16×/32×/64× —
+  32× included so the F / Speed-button cycle stays a doubling ladder
+  instead of jumping 16× straight to 64×; persisted `egg.speed`
+  accepts the new values and old saved speeds still load (the load
+  check is `SPEEDS.includes`). README/index help list the full cycle;
+  the Controls reference above still reads 1×–16× (appended at EOF per
+  the board shared-file lane; integrator may fold this in).
+  `simulationSteps(dt, speed)` is unchanged: step size stays capped at
+  `MAX_SUBSTEP` (0.05s), total simulated time never dropped, so
+  collisions/timers/DPS see 1× physics at any speed. Frame budget at
+  64×: 22 substeps per 60fps frame, at most 64 after a hitch
+  (3.2s game time). Perf measured headless (DOM-stubbed `frame()`,
+  canvas paint excluded) on a busy late-wave scene — wave 30, 71
+  invaders, 65 level-3 stations, all global upgrades: avg ~2.8ms,
+  p95 ~3.7–4.5ms per 60fps frame at 64× over 900 frames, wave cleared
+  with no leaks; pause/resume and speed cycling verified at 64× in
+  the same harness. Tests pin the full speed cycle, persisted-speed
+  acceptance, and 64× substep counts/totals/caps; `node --test` 31/31.

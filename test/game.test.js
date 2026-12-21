@@ -54,13 +54,19 @@ test("station upgrades strengthen, cost more, and cap at level 3", () => {
   assert.ok(g.stationStats("frost", 2).slowSeconds > g.stationStats("frost", 1).slowSeconds);
 });
 
-test("speed cycles 1-2-4-8-16 and auto-wave delay is set", () => {
-  assert.deepEqual(g.SPEEDS, [1, 2, 4, 8, 16]);
+test("speed cycles 1-2-4-8-16-32-64 and auto-wave delay is set", () => {
+  assert.deepEqual(g.SPEEDS, [1, 2, 4, 8, 16, 32, 64]);
   assert.equal(g.nextSpeed(1), 2);
   assert.equal(g.nextSpeed(2), 4);
   assert.equal(g.nextSpeed(4), 8);
   assert.equal(g.nextSpeed(8), 16);
-  assert.equal(g.nextSpeed(16), 1);
+  assert.equal(g.nextSpeed(16), 32);
+  assert.equal(g.nextSpeed(32), 64);
+  assert.equal(g.nextSpeed(64), 1);
+  /* Persisted preferences: every listed speed (old saves included)
+     is accepted by the SPEEDS.includes check on load. */
+  for (const speed of [1, 2, 4, 8, 16, 32, 64])
+    assert.ok(g.SPEEDS.includes(speed));
   assert.ok(g.AUTO_WAVE_DELAY > 0);
 });
 
@@ -379,7 +385,7 @@ test("difficulty curve steepens after wave 5, early waves unchanged", () => {
   assert.equal(g.enemyStats("bigboss", 50).hp, 26400);
 });
 
-test("16x substeps cap step size, never total simulated time", () => {
+test("16x/64x substeps cap step size, never total simulated time", () => {
   const sum = steps => steps.reduce((a, b) => a + b, 0);
   /* A 60fps frame at 16x advances ~16x game time in <=0.05s steps. */
   const frame = g.simulationSteps(1 / 60, 16);
@@ -401,6 +407,18 @@ test("16x substeps cap step size, never total simulated time", () => {
       assert.ok(Math.abs(sum(steps) - dt * speed) < 1e-12);
       assert.ok(steps.every(step => step > 0 && step <= g.MAX_SUBSTEP + 1e-12));
     }
+  /* 64x: a 60fps frame advances 64/60s of game time in 22 substeps,
+     a hitched frame exactly 64 substeps of 0.05s (3.2s game time);
+     step size capped, total never dropped. */
+  const frame64 = g.simulationSteps(1 / 60, 64);
+  assert.equal(frame64.length, 22);
+  assert.ok(Math.abs(sum(frame64) - 64 / 60) < 1e-12);
+  assert.ok(frame64.every(step => step > 0 && step <= g.MAX_SUBSTEP));
+  const hitch64 = g.simulationSteps(g.MAX_FRAME_DT, 64);
+  assert.equal(hitch64.length, 64);
+  assert.ok(Math.abs(sum(hitch64) - 3.2) < 1e-12);
+  assert.ok(hitch64.every(step => step <= g.MAX_SUBSTEP));
+  assert.deepEqual(g.simulationSteps(10, 64), hitch64);
   assert.deepEqual(g.simulationSteps(0, 16), []);
   assert.deepEqual(g.simulationSteps(-1, 16), []);
 });

@@ -272,7 +272,7 @@ function waveSpec(wave) {
 
 function waveBonus(wave) { return 20 + wave * 3; }
 
-const SPEEDS = [1, 2, 4, 8, 16];
+const SPEEDS = [1, 2, 4, 8, 16, 32, 64];
 function nextSpeed(speed) {
   const i = SPEEDS.indexOf(speed);
   return SPEEDS[(i + 1) % SPEEDS.length];
@@ -283,8 +283,8 @@ function nextSpeed(speed) {
    1x already uses on a slow frame -- so collisions, timers and DPS see
    the same physics as 1x, just more of it. The step size is capped,
    never the total: the steps always sum to dt*speed. Frame budget: at
-   16x that is ~6 steps per 60fps frame and at most 16 after a hitch
-   (MAX_FRAME_DT * 16 / MAX_SUBSTEP), each step the ordinary update. */
+   64x that is 22 steps per 60fps frame and at most 64 after a hitch
+   (MAX_FRAME_DT * 64 / MAX_SUBSTEP), each step the ordinary update. */
 const MAX_FRAME_DT = 0.05;
 const MAX_SUBSTEP = 0.05;
 function simulationSteps(dt, speed) {
