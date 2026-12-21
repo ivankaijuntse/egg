@@ -450,3 +450,51 @@ why — other agents and accounts start cold from this repo.
   with no leaks; pause/resume and speed cycling verified at 64× in
   the same harness. Tests pin the full speed cycle, persisted-speed
   acceptance, and 64× substep counts/totals/caps; `node --test` 31/31.
+
+- 2026-12-20: Ten new global upgrades (board #194, owner dispatch
+  "New upgrades"; appended at end-of-file only per the shared-file
+  lane, superseding the "ten upgrades" counts above and in README/
+  index help). Twenty one-time globals now, the second ten priced
+  for mid/late game with distinct mechanics, not stat duplicates:
+  Lucky Shells (240; direct hits 25% crit x3, DoT/arc cannot crit),
+  Finishing Blow (260; invaders at/below 30% HP take x3 damage),
+  Giant Slayer (220; bosses take +75% damage), Exposed Weakness
+  (230; slowed/burning/poisoned invaders take +30% damage), Static
+  Discharge (230; a dying invader arcs flat 15% of its max HP to
+  the nearest living neighbour within 110px, no re-discharge),
+  Accelerated Rounds (180; projectile speed x2 via `stationStats`),
+  Efficient Assembly (220; build and level-up costs -20% via
+  `buildCost`/`upgradeCost(type, level, upgrades)`), Salvage Crews
+  (150; sell 90% instead of 70%), Scrap Bank (240; 5% interest on
+  scrap held at wave clear, floored, capped 75), Reinforced Shell
+  (260; Egg max HP 20 -> 25 via `maxLives`, repairs 5 on purchase,
+  Shell Mending repairs into the raised cap). Damage modifiers
+  stack multiplicatively in pure `modifiedDamage(amount, enemy,
+  upgrades, {direct, roll})` and key off generic enemy state
+  (boss flag, HP fraction, effect timers), never station ids, so
+  incoming laser/missile/fart-gun stations benefit through the one
+  `damage()` path with no special-casing. Economy interactions:
+  interest is computed on scrap held when the wave clears, before
+  the wave bonus and farm payout land, so neither earns interest
+  the wave it is paid and Bounty Board/Golden Harvest never
+  multiply interest or each other; a future %-of-earnings farm
+  bonus (#190, untouched here) likewise lands after interest.
+  Discount+salvage cannot mint scrap: sell value derives from
+  `investedFor(type, level, upgrades)` (the discounted total),
+  identical before and after save/load. Save format is unchanged
+  (additive `upgrades` ids, tier B): old saves load with none/
+  existing upgrades preserved, all twenty round-trip, `parseSave`
+  now parses upgrades first because lives 21-25 are valid only
+  with Reinforced Shell (26+ always rejected) and derived
+  `invested` is discount-aware. Sidebar list renders all twenty
+  from `UPGRADES` (scrollable sidebar #176); station card costs
+  and the pop-out upgrade/sell prices update live with discounts.
+  Verified: `node --test` 36/36 (new tests pin every new effect,
+  stacking, no-mint, interest cap/non-multiplication, old-save
+  loading and tampered-lives rejection); DOM-stub harness driving
+  the real game loop bought all twenty (Reinforced Shell 18 -> 23
+  HP, Blaster card 50 -> 40 scrap), placed five stations, and
+  cleared wave 10 with "+75 interest" and Egg repair shown. No
+  real-browser play-through this run; CI on the PR is the check of
+  record and an eyeball of the 20-card sidebar after merge is
+  worthwhile.

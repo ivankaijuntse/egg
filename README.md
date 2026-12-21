@@ -91,3 +91,17 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > hit harder: damage ×1.6 and fire rate +15% per level, and Frost's
 > slow itself strengthens every level. Old saves keep working, and
 > upgrades you already bought apply at the new strength.
+
+> Update (2026-12-20, board #194): ten **new** global upgrades join
+> the first ten (twenty total, scroll the Upgrades list): Lucky
+> Shells (direct hits 25% crit for triple damage, 240), Finishing
+> Blow (invaders below 30% HP take triple damage, 260), Giant
+> Slayer (bosses take +75% damage, 220), Exposed Weakness (slowed,
+> burning or poisoned invaders take +30% damage, 230), Static
+> Discharge (dying invaders arc 15% of their max HP to a neighbour,
+> 230), Accelerated Rounds (projectiles twice as fast, 180),
+> Efficient Assembly (building/upgrading stations 20% cheaper,
+> 220), Salvage Crews (sell stations for 90%, 150), Scrap Bank (5%
+> interest on banked scrap each cleared wave, up to 75, 240), and
+> Reinforced Shell (Egg +5 max HP and repairs 5 now, 260). Old
+> saves keep working and upgrades you already bought are preserved.

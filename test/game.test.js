@@ -364,15 +364,15 @@ test("PATH_PTS holds the waypoint centers in pixel space", () => {
   assert.ok(Object.isFrozen(g.PATH_PTS));
 });
 
-test("ten global upgrades exist with names, blurbs and balanced costs", () => {
+test("twenty global upgrades exist with names, blurbs and balanced costs", () => {
   const ids = Object.keys(g.UPGRADES);
-  assert.equal(ids.length, 10);
+  assert.equal(ids.length, 20);
   for (const id of ids) {
     const u = g.UPGRADES[id];
     assert.ok(u.name && u.blurb && u.icon, id);
     /* Pricier than one station upgrade (they affect every station),
        but reachable within a few waves of income. */
-    assert.ok(u.cost >= 100 && u.cost <= 250, `${id} cost ${u.cost}`);
+    assert.ok(u.cost >= 100 && u.cost <= 300, `${id} cost ${u.cost}`);
   }
 });
 
@@ -477,7 +477,7 @@ test("old saves load with no upgrades; new saves round-trip them", () => {
   assert.equal(bad(["napalm", "napalm"]), null);    // duplicate
   assert.equal(bad("napalm"), null);               // not a list
   assert.equal(bad([42]), null);
-  assert.ok(bad(Object.keys(g.UPGRADES)));          // all ten is valid
+  assert.ok(bad(Object.keys(g.UPGRADES)));          // all twenty is valid
 });
 
 test("difficulty curve steepens after wave 5, early waves unchanged", () => {
@@ -571,4 +571,89 @@ test("upgrade pop-out is clamped fully inside small viewports", () => {
   /* Tower at the very top/bottom: panel clamps to the margin. */
   assert.equal(g.popoutPosition(500, 10, 30, 260, 150, 1440, 900).top, 8);
   assert.equal(g.popoutPosition(500, 890, 30, 260, 150, 1440, 900).top, 900 - 8 - 150);
+});
+
+test("ten new global upgrades: distinct mechanics (board #194)", () => {
+  const enemy = (over = {}) => ({ hp: 100, maxHp: 100, x: 0, y: 0, ...over });
+  /* Lucky Shells: 25% crit x3 on direct hits only, roll injected. */
+  assert.equal(g.modifiedDamage(10, enemy(), ["luckyShells"], { direct: true, roll: 0.1 }), 30);
+  assert.equal(g.modifiedDamage(10, enemy(), ["luckyShells"], { direct: true, roll: 0.5 }), 10);
+  assert.equal(g.modifiedDamage(10, enemy(), ["luckyShells"], { direct: false, roll: 0.1 }), 10);
+  assert.equal(g.modifiedDamage(10, enemy(), [], { direct: true, roll: 0.1 }), 10);
+  /* Finishing Blow: triple at/below 30% HP, nothing above. */
+  assert.equal(g.modifiedDamage(10, enemy({ hp: 30 }), ["finishingBlow"]), 30);
+  assert.equal(g.modifiedDamage(10, enemy({ hp: 31 }), ["finishingBlow"]), 10);
+  /* Giant Slayer: +75% vs bosses only. */
+  assert.equal(g.modifiedDamage(100, enemy({ boss: true }), ["giantSlayer"]), 175);
+  assert.equal(g.modifiedDamage(100, enemy(), ["giantSlayer"]), 100);
+  /* Exposed Weakness: +30% while slowed, burning or poisoned. */
+  for (const t of ["slowTimer", "burnTimer", "poisonTimer"])
+    assert.equal(g.modifiedDamage(100, enemy({ [t]: 1 }), ["exposedWeakness"]), 130, t);
+  assert.equal(g.modifiedDamage(100, enemy(), ["exposedWeakness"]), 100);
+  /* Modifiers stack multiplicatively and zero damage stays zero. */
+  assert.ok(Math.abs(g.modifiedDamage(100, enemy({ boss: true, hp: 10, slowTimer: 1 }),
+    ["giantSlayer", "finishingBlow", "exposedWeakness"]) - 682.5) < 1e-9);
+  assert.equal(g.modifiedDamage(0, enemy({ hp: 1 }), ["finishingBlow"]), 0);
+  /* Static Discharge: 15% of max HP to the nearest living neighbour. */
+  assert.equal(g.dischargeDamage(enemy(), ["staticDischarge"]), 15);
+  assert.equal(g.dischargeDamage(enemy(), []), 0);
+  const from = enemy(), near = enemy({ x: 50 }), far = enemy({ x: 200 }),
+    dead = enemy({ x: 10, hp: 0 });
+  assert.equal(g.chainTarget([from, far, dead, near], from), near);
+  assert.equal(g.chainTarget([from, far], from), null); // out of range
+  /* Accelerated Rounds: projectile speed doubles, non-projectile stays 0. */
+  assert.equal(g.stationStats("blaster", 1, ["acceleratedRounds"]).projectileSpeed, 920);
+  assert.equal(g.stationStats("blaster", 1).projectileSpeed, 460);
+  assert.equal(g.stationStats("flame", 1, ["acceleratedRounds"]).projectileSpeed, 0);
+  /* Efficient Assembly: build + level-up costs -20%, baseline intact. */
+  assert.equal(g.buildCost("cannon", ["efficientAssembly"]), 88);
+  assert.equal(g.buildCost("cannon", []), 110);
+  assert.equal(g.upgradeCost("blaster", 1, ["efficientAssembly"]), 36);
+  assert.equal(g.upgradeCost("blaster", 1), 45);
+  assert.equal(g.investedFor("blaster", 3, ["efficientAssembly"]), 148);
+  assert.equal(g.investedFor("blaster", 3), 185);
+  /* Salvage Crews: 90% sell, and discount+salvage can never mint. */
+  assert.equal(g.sellValue(100, ["salvageCrews"]), 90);
+  assert.equal(g.sellValue(100, []), 70);
+  const both = ["efficientAssembly", "salvageCrews"];
+  assert.ok(g.sellValue(g.investedFor("cannon", 10, both), both) <
+    g.investedFor("cannon", 10, both));
+  /* Scrap Bank: 5% interest, floored and capped, nothing without it.
+     Interest is on held scrap only -- farm/bounty payouts are not
+     multiplied by it (they land after interest is computed). */
+  assert.equal(g.interestPayout(600, ["scrapBank"]), 30);
+  assert.equal(g.interestPayout(100000, ["scrapBank"]), 75);
+  assert.equal(g.interestPayout(600, []), 0);
+  assert.equal(g.farmIncome([{ type: "farm", level: 1 }], ["scrapBank"]), 20);
+  assert.equal(g.killReward(20, ["scrapBank"]), 20);
+  /* Reinforced Shell: max HP 25, Shell Mending repairs into it. */
+  assert.equal(g.maxLives([]), 20);
+  assert.equal(g.maxLives(["reinforcedShell"]), 25);
+  assert.equal(g.waveClearRepair(24, ["reinforcedShell", "shellMending"]), 25);
+  assert.equal(g.waveClearRepair(20, ["shellMending"]), 20);
+});
+
+test("new upgrades save/load; old saves and tampered lives (board #194)", () => {
+  /* Old save (no upgrades field, lives 20) still loads with none. */
+  const old = JSON.stringify({ v: 1, scrap: 10, lives: 20, wave: 3, score: 5,
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 999 }] });
+  const parsedOld = g.parseSave(old);
+  assert.deepEqual(parsedOld.upgrades, []);
+  assert.equal(parsedOld.stations[0].invested, 185);
+  /* Existing bought upgrades are preserved alongside new ones. */
+  const state = { scrap: 10, lives: 24, wave: 9, score: 5,
+    stations: [{ type: "blaster", col: 0, row: 0, level: 3, invested: 999 }],
+    upgrades: ["heavyCaliber", "reinforcedShell", "efficientAssembly", "luckyShells"] };
+  const parsed = g.parseSave(g.serializeSave(state));
+  assert.deepEqual(parsed.upgrades, state.upgrades);
+  assert.equal(parsed.lives, 24); // above 20 only via Reinforced Shell
+  assert.equal(parsed.stations[0].invested, 148); // discounted, derived
+  /* All twenty is valid; lives 21+ without Reinforced Shell is not. */
+  const all = g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 25, wave: 0,
+    score: 0, stations: [], upgrades: Object.keys(g.UPGRADES) }));
+  assert.equal(all.upgrades.length, 20);
+  assert.equal(g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 21, wave: 0,
+    score: 0, stations: [], upgrades: ["luckyShells"] })), null);
+  assert.equal(g.parseSave(JSON.stringify({ v: 1, scrap: 0, lives: 26, wave: 0,
+    score: 0, stations: [], upgrades: ["reinforcedShell"] })), null);
 });
