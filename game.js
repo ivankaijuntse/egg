@@ -534,23 +534,37 @@ function enemyStats(kind, wave) {
      regular boss grows faster per wave than the big boss, so its HP is
      capped at half the next big boss's HP: the big boss must always be
      the bigger threat (uncapped, the boss overtook it from ~wave 35). */
-  /* Regular HP is unchanged through wave 5, then an extra quadratic
-     term steepens the curve from early-mid game onward. */
-  const hpScale = kind === "boss" ? Math.pow(1.7, Math.max(0, wave / 5 - 1))
-    : kind === "bigboss" ? Math.pow(2.2, Math.max(0, wave / 25 - 1))
-    : 1 + (wave - 1) * 0.3 + Math.pow(Math.max(0, wave - 8), 2) * 0.03
-      + Math.pow(Math.max(0, wave - 5), 2) * 0.018;
+  /* Invaders got harder again (board #218), on top of #169/#180 and
+     the much stronger stations/upgrades: regular HP steepens
+     (linear 0.3 -> 0.34/wave, quadratics 0.03 -> 0.042 after wave 8
+     and 0.018 -> 0.026 after wave 5), regular speed rises
+     +3%/wave capped at +85% (was +2.5%, cap +70%), boss HP scales
+     x1.85 per 5 waves (was x1.7) and big boss x2.5 per 25 (was
+     x2.2). Wave 1 and the first boss (wave 5) / big boss (wave 25)
+     are unchanged, so a fresh player meets no wall; the increase
+     lands mid/late game. The boss cap is preserved (half the next
+     big boss; it now binds from wave 20). Kill rewards deliberately
+     do NOT rise to match: #180 already pays scrap for 10 extra
+     kills a wave, so harder invaders mean a tighter economy.
+     This is the generic path: any regular kind added to ENEMIES
+     (e.g. a new invader type) inherits the HP/speed scaling, and
+     any station (e.g. a missile station) faces it through the
+     same enemyStats HP -- no per-kind or per-station special case. */
+  const hpScale = kind === "boss" ? Math.pow(1.85, Math.max(0, wave / 5 - 1))
+    : kind === "bigboss" ? Math.pow(2.5, Math.max(0, wave / 25 - 1))
+    : 1 + (wave - 1) * 0.34 + Math.pow(Math.max(0, wave - 8), 2) * 0.042
+      + Math.pow(Math.max(0, wave - 5), 2) * 0.026;
   let hp = Math.round(b.hp * hpScale);
   if (kind === "boss") {
     const nextBigWave = Math.ceil((wave + 1) / 25) * 25;
-    const nextBigHp = ENEMIES.bigboss.hp * Math.pow(2.2, nextBigWave / 25 - 1);
+    const nextBigHp = ENEMIES.bigboss.hp * Math.pow(2.5, nextBigWave / 25 - 1);
     hp = Math.min(hp, Math.floor(nextBigHp / 2));
   }
   return {
     ...b, kind,
     hp,
     speed: b.boss ? b.speed
-      : Math.round(b.speed * (1 + Math.min(0.7, (wave - 1) * 0.025))),
+      : Math.round(b.speed * (1 + Math.min(0.85, (wave - 1) * 0.03))),
     reward: b.reward + Math.floor(wave / 3),
   };
 }

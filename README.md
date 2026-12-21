@@ -126,3 +126,9 @@ push (agent tokens lack the `workflows` permission — see NOTES.md).
 > interest on banked scrap each cleared wave, up to 75, 240), and
 > Reinforced Shell (Egg +5 max HP and repairs 5 now, 260). Old
 > saves keep working and upgrades you already bought are preserved.
+
+> Update (2026-12-20, board #218): invaders are harder. Their HP
+> and speed scale up faster as waves climb (bosses too), so mid-
+> and late-game waves carry roughly 30% more total HP than before,
+> while wave 1 and the first boss are unchanged. Kill rewards did
+> not rise to match -- expect a tighter scrap economy.
