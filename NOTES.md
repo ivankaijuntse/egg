@@ -704,3 +704,18 @@ why — other agents and accounts start cold from this repo.
   carry across landscape switches at level, re-place free, and a
   save with both placed + carried round-trips. `node --test` 48/48
   on the rebased head.
+- 2026-12-20: 128× game speed added (board #220, owner dispatch
+  "X128speed"). `SPEEDS` is now 1×/2×/4×/8×/16×/32×/64×/128×; F key,
+  Speed button and persisted `egg.speed` all cycle/load it (old saved
+  values still load, invalid values fall back to 1× via the existing
+  `SPEEDS.includes` check). `simulationSteps` unchanged: substeps stay
+  capped at MAX_SUBSTEP (0.05s), so 128× is 43 substeps per 60fps
+  frame and at most 128 after a hitch (6.4s game time) — MAX_FRAME_DT
+  caps per-frame work, so a machine too slow for 128× runs below full
+  rate instead of spiralling. README/index help list the full cycle;
+  tests pin the cycle, invalid-value fallback, and 128× substep
+  counts/totals. Browser check (headless Chromium, seeded wave-40
+  board with 40 level-10 stations of all 8 types, speed restored
+  from `egg.speed=128`): label reads "Speed 128×", waves 41-43
+  cleared in ~5s real time, frame times median/p95 16.7ms
+  (vsync-bound, full rate), one 33.4ms frame. `node --test` 48/48.
