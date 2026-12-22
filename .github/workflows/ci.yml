@@ -17,6 +17,8 @@ jobs:
           node-version: 22
       - name: Unit tests
         run: node --test
+      - name: Invariant simulation (seeded, no balance thresholds)
+        run: node --test test/simulation.test.js
       - name: Integrator policy checks
         if: github.event_name == 'pull_request'
         env:
