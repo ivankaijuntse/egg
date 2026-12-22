@@ -35,6 +35,14 @@ why — other agents and accounts start cold from this repo.
 - `test/game.test.js` — `node --test`, covers placement, waves, upgrades,
   path position, save round-trip/rejection (incl. adversarial saves),
   and the primary-pointer guard.
+- `test/simulation.test.js` — seeded invariant simulation (board #253):
+  headless representative waves on every landscape stepped at
+  `MAX_SUBSTEP` through the exported pure helpers in `update()`'s
+  order, asserting invariants only (finite state/economy, scrap never
+  negative, bounded wave termination, kills+leaks accounting,
+  save/load round-trip) — explicitly no balance/win-rate thresholds,
+  so balance changes cannot make it cry wolf. If `update()` gains a
+  mechanic, mirror it in this harness.
 
 ## How the game works
 
@@ -301,12 +309,11 @@ why — other agents and accounts start cold from this repo.
 
 ## CI
 
-- `.github/workflows/ci.yml` (pending owner push — agent tokens lack the
-  `workflows` permission, 403 verified 2026-12-18; exact file content is
-  on agent-board #50) will run on pull requests and pushes to `main`:
-  `node --test` (game + policy tests), then on PRs
-  `node scripts/policy-check.js` (integrator-policy checks). Until it
-  lands, run both commands locally before opening a PR.
+- `.github/workflows/ci.yml` runs on pull requests and pushes to
+  `main`: `node --test` (game + policy + simulation tests), an explicit
+  invariant-simulation step (`node --test test/simulation.test.js`,
+  board #253 — seeded, invariants only, no balance thresholds), then
+  on PRs `node scripts/policy-check.js` (integrator-policy checks).
 - `scripts/policy-check.js` fails a PR when: the diff is empty or over
   20 files, a changed path is outside the allowed Egg paths (game files,
   `test/*.test.js`, `scripts/*.js`, `.github/workflows/*.yml`, root
@@ -890,3 +897,25 @@ why — other agents and accounts start cold from this repo.
   costs, level-1 = old effect, MAX stronger incl. laser/missile/fart,
   no-mint at MAX, old-save migration, over-cap/tampered rejection),
   headless Chrome buys a card to MAX and renders Lv/MAX states.
+
+- 2026-12-22: Invariant simulation CI (board #253, owner dispatch).
+  New `test/simulation.test.js`: deterministic seeded (mulberry32)
+  headless waves — undefended, seeded mixed defenses (every station
+  type, seeded tiles/levels, maxed global upgrades) on all three
+  landscapes at waves 1/2/3/5/6/10/25 (runners/brutes/boss/bulwarks/
+  big boss), a 12-wave campaign, a determinism re-run, and a seeded
+  build/upgrade/sell economy loop — stepped at `MAX_SUBSTEP` through
+  the exported pure helpers in `update()`'s order (the browser loop
+  is DOM-guarded, so the harness mirrors it; mirror new mechanics
+  there). Invariants only, explicitly no balance/win-rate thresholds
+  or snapshots: no crash, all state/economy fields finite, scrap/
+  score/wave-kill-scrap never negative, every wave terminates within
+  30,000 steps with kills+leaks = spawned (or game over), enemy
+  distance on-path, hp <= maxHp, slow factor in (0, 1], gas-cloud
+  per-gun cap, exact scrap accounting on wave clear, and
+  serializeSave/parseSave round-trip of between-waves states.
+  `.github/workflows/ci.yml` gained an explicit invariant-simulation
+  step (it also runs under the plain `node --test` step). No game
+  code or save format changed. Verified: CI on the PR (test counts
+  in PR/RESULT); local syntax check of the new test file only in
+  this run, CI is the check of record.
