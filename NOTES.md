@@ -919,3 +919,113 @@ why — other agents and accounts start cold from this repo.
   code or save format changed. Verified: CI on the PR (test counts
   in PR/RESULT); local syntax check of the new test file only in
   this run, CI is the check of record.
+
+## Migrated from README (2026-12-23, board #352)
+
+README.md was rewritten for outside readers (what the game is, how to
+play, controls, features, play link, tech). The internal/operational
+sections below were moved here verbatim so nothing was lost: the file
+list, the agent workflow pointer, and the dated update notes whose
+numbers the new README now states directly (level-10 stations, stronger
+leveled global upgrades, Fart Gun, Bulwark, farm kill-scrap bonus,
+harder invader scaling). Recent work: docs-only change, no code or save
+format touched; play/homepage links live-checked (HTTP 200) and station/
+upgrade numbers re-verified against `game.js` (`STATIONS`, `UPGRADES`,
+`MAX_LEVEL`) before rewriting.
+
+## Files
+
+- `index.html` — page and sidebar UI
+- `style.css` — layout and theme
+- `game.js` — all game logic and canvas rendering; the pure helpers
+  (path, placement, waves, station/enemy stats) are exported for tests
+- `test/game.test.js` — run with `node --test`
+
+## For agents
+
+Read `AGENTS.md` first, then `NOTES.md` (`CLAUDE.md` is the Claude Code
+entry point). Standing rule for every agent: **always update the context
+files (`AGENTS.md`/`NOTES.md`, plus this README when player-facing
+behavior changes) after every change**, in the same commit/PR — reference
+sections, not just a recent-work entry.
+
+Run `node --test` and `node scripts/policy-check.js` (integrator-policy
+checks: diff scope, stale-snapshot vs `main`, `NOTES.md` updated) before
+opening a PR; the CI workflow that automates this is pending an owner
+push (agent tokens lack the `workflows` permission — see NOTES.md).
+
+> Update (2026-12-20, board #181): built stations now upgrade up to
+> **level 10** (the "up to level 3" line above is superseded). The
+> pop-out menu shows your current level out of 10, previews the next
+> level's stats and cost, and shows MAX at level 10. Levels 1-3 play
+> exactly as before, and old auto-saves keep their stations' levels.
+
+> Update (2026-12-20, board #191): upgrades got stronger (the
+> upgrade numbers above are superseded). Global upgrades: Heavy
+> Caliber +40% damage (including burn/poison, 150), Rapid Cycling
+> 35% faster fire (180), Long Barrels +25% range (140), Deep Freeze
+> slows bite far harder and last twice as long (120), Cluster
+> Shells splash +75% (140), Napalm Mix burning deals double damage
+> 75% longer (150), Corrosive Pools poison deals double damage with
+> puddles 50% wider and longer (150), Golden Harvest farms pay
+> double (170), Bounty Board kill rewards +40% (160), Shell Mending
+> repairs 2 HP after each cleared wave (180). Tower level-ups also
+> hit harder: damage ×1.6 and fire rate +15% per level, and Frost's
+> slow itself strengthens every level. Old saves keep working, and
+> upgrades you already bought apply at the new strength.
+
+> Update (2026-12-20, board #189): a seventh station, the **Fart Gun**
+> (95 scrap, key 7) — blasts lingering green gas clouds that slow
+> invaders to 40% speed and choke them for 6 damage/s while they
+> stand inside (the damage stops when they leave, unlike Poison).
+> Wider and slower-acting than Frost/Poison, weaker damage: park it
+> on a bend where invaders bunch up. Upgradeable to level 10 like
+> every station; old saves keep working.
+
+> Update (2026-12-20, board #194): ten **new** global upgrades join
+> the first ten (twenty total, scroll the Upgrades list): Lucky
+> Shells (direct hits 25% crit for triple damage, 240), Finishing
+> Blow (invaders below 30% HP take triple damage, 260), Giant
+> Slayer (bosses take +75% damage, 220), Exposed Weakness (slowed,
+> burning or poisoned invaders take +30% damage, 230), Static
+> Discharge (dying invaders arc 15% of their max HP to a neighbour,
+> 230), Accelerated Rounds (projectiles twice as fast, 180),
+> Efficient Assembly (building/upgrading stations 20% cheaper,
+> 220), Salvage Crews (sell stations for 90%, 150), Scrap Bank (5%
+> interest on banked scrap each cleared wave, up to 75, 240), and
+> Reinforced Shell (Egg +5 max HP and repairs 5 now, 260). Old
+> saves keep working and upgrades you already bought are preserved.
+
+> Update (2026-12-20, board #218): invaders are harder. Their HP
+> and speed scale up faster as waves climb (bosses too), so mid-
+> and late-game waves carry roughly 30% more total HP than before,
+> while wave 1 and the first boss are unchanged. Kill rewards did
+> not rise to match -- expect a tighter scrap economy.
+
+> Update (2026-12-20, board #184): a new invader, the **Bulwark**
+> (wave 6+, about 1 in 16 regulars) — steel-blue with a riveted
+> shell. Its armor shaves every direct hit (minimum 1 damage), so
+> cheap fast shots barely scratch it; heavy hits punch through, and
+> burning, poison, gas and the laser beam ignore armor entirely.
+> It costs 2 Egg HP if it gets through. Frost still slows it in
+> full.
+
+> Update (2026-12-20, board #190): each **Scrap Farm** now also adds
+> 20% of the scrap earned from kills during the wave, paid when the
+> wave clears, on top of its flat payout (so two farms add 40%).
+> Only kill scrap counts -- not the wave-clear bonus, interest, sell
+> refunds or the farm payout itself. Farm levels and Golden Harvest
+> still scale only the flat payout; the 20% is the same at every
+> level. Example: a wave earning 500 kill scrap with one level-1
+> farm pays 20 flat + 100 bonus = 120 from that farm.
+
+> Update (2026-12-20, board #221): global upgrades now have **levels**
+> and cost more. Level 1 is the old one-time effect at a higher price;
+> buy the same upgrade again (each level costs more than the last) for
+> a stronger effect, up to level 5 for the first ten upgrades and
+> level 3 for the second ten. Maxed upgrades are far stronger than the
+> old one-time versions — e.g. Heavy Caliber maxes at +200% damage,
+> Bounty Board at +140% kill scrap, Shell Mending at 10 HP repaired
+> per wave — and maxing one is a late-game scrap sink. Each card shows
+> your level, the next level's effect and price, or MAX. Upgrades you
+> already bought in an old save carry over at level 1.
