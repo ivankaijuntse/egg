@@ -12,7 +12,10 @@ why — other agents and accounts start cold from this repo.
 
 ## Code map
 
-- `index.html` — header, canvas + game-over overlay, sidebar (stats,
+- `index.html` — header (title, tagline, and a top-right GitHub repo
+  link, `.github-link` → https://github.com/ivankaijuntse/egg, new tab;
+  in normal flow with `margin-left: auto`, never an overlay on the
+  canvas/sidebar), canvas + game-over overlay, sidebar (stats,
   station cards container, selected-station panel, controls, help).
   Station cards are built by JS from `STATIONS`.
 - `style.css` — dark theme, grid layout (board + 300px sidebar, stacks
@@ -196,7 +199,9 @@ why — other agents and accounts start cold from this repo.
 - Egg is listed as a project card on the homepage,
   https://ivankaijuntse.github.io/ (repo
   `ivankaijuntse/ivankaijuntse.github.io`, card icon `images/egg.svg`
-  there). The game itself does not link back — the homepage links here.
+  there). The game's header links to its GitHub repo
+  (https://github.com/ivankaijuntse/egg, board #361); it does not link
+  back to the homepage.
 
 ## Invariants / gotchas
 
@@ -211,6 +216,15 @@ why — other agents and accounts start cold from this repo.
   object per type+level — callers must treat stats as read-only.
 
 ## Recent work
+
+- 2026-12-23: GitHub repo link in the header's top-right (board #361,
+  owner dispatch): `.github-link` in `index.html`/`style.css` with the
+  GitHub mark + "GitHub" text, `target="_blank"` +
+  `rel="noopener noreferrer"`, muted pill styling with hover/focus-visible.
+  In normal header flow (`margin-left: auto`), so it cannot overlay the
+  canvas or sidebar and stays right-aligned when the header wraps on
+  mobile. Test in `test/game.test.js` pins the href/new-tab attributes,
+  exactly one such link, and the in-flow (non-absolute/fixed) CSS rule.
 
 - 2026-12-20: Different landscapes, station count carries over
   (board #183). Three landscapes in `LANDSCAPES` (see "How the game

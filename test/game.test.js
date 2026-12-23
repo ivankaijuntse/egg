@@ -2,6 +2,8 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const g = require("../game.js");
+const fs = require("node:fs");
+const path = require("node:path");
 
 test("path tiles block placement, open tiles allow it", () => {
   assert.equal(g.canPlaceTile(0, 2, new Set()), false);   // on the path
@@ -1393,4 +1395,16 @@ test("leveled upgrades save/load; old saves become level 1 (board #221)", () => 
   const allMax = Object.entries(g.UPGRADES)
     .flatMap(([id, u]) => Array(u.maxLevel).fill(id));
   assert.equal(bad(allMax, 35).upgrades.length, allMax.length);
+});
+
+test("header links to the GitHub repo, new tab, top-right in flow", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  const css = fs.readFileSync(path.join(__dirname, "..", "style.css"), "utf8");
+  const header = html.match(/<header>[\s\S]*?<\/header>/)[0];
+  assert.match(header, /<a class="github-link" href="https:\/\/github\.com\/ivankaijuntse\/egg" target="_blank" rel="noopener noreferrer"/);
+  assert.equal((html.match(/github\.com\/ivankaijuntse\/egg/g) || []).length, 1);
+  // In-flow top-right: auto left margin, never an overlay on the board.
+  const rule = css.match(/\.github-link \{[^}]*\}/)[0];
+  assert.match(rule, /margin-left: auto/);
+  assert.doesNotMatch(rule, /position:\s*(absolute|fixed)/);
 });
